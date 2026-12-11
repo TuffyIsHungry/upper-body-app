@@ -1,0 +1,16 @@
+# Deployed by .github/workflows/push-worker.yml (Actions tab -> "Deploy push server" -> Run workflow).
+name = "upper-body-push"
+main = "worker.js"
+compatibility_date = "2025-11-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "REST"
+class_name = "Rest"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Rest"]
+
+[observability]
+enabled = true
