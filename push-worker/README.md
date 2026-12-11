@@ -10,4 +10,4 @@ so it reaches the phone even when it is locked or the app is in the background.
   It needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
   No other secret: the VAPID keys are created by the server on first use.
 
-The app finds the server through `PN_DEF` in `index.html` (or `localStorage["aub.pushurl"]` for testing).
+The app gets the server address once, pasted in Settings › Rest timer (kept in `localStorage["aub.pushurl"]` on that phone), so the address is never in this public repo. `PN_DEF` in `index.html` can hold a default.
