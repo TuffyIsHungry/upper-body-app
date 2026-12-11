@@ -1,0 +1,50 @@
+name: Deploy push server
+
+# Puts push-worker/ (the server that sends "rest over" notifications) on Cloudflare.
+# Needs two repository secrets: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+# Run it from the Actions tab (Run workflow); it also runs when push-worker/ changes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["push-worker/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: push-worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_HIDE_BANNER: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the Cloudflare secrets
+        id: chk
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in Settings > Secrets and variables > Actions, then run this again."
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy
+        if: steps.chk.outputs.skip != '1'
+        run: |
+          npx --yes wrangler@4 deploy 2>&1 | tee deploy.log
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          echo "PUSH_URL=$url"
+          echo "### Push server is live: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check it answers
+        if: steps.chk.outputs.skip != '1'
+        run: |
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          sleep 5
+          curl -fsS "$url/key" && echo
