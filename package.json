@@ -1,0 +1,13 @@
+{
+  "name": "upper-body-app",
+  "private": true,
+  "type": "module",
+  "description": "Upper Body gym app. Readable source in src/, built into index.html.",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "check": "node tools/build.mjs --check"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.2"
+  }
+}
