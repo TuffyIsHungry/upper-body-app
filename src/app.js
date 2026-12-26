@@ -12,6 +12,8 @@
  *   plan, counts, setsFor ..... what today's workout is and how far it is
  *   vTodayTL, tlFlow, exCard .. Today screen (timeline) and exercise cards
  *   CZ_* ...................... smart coach
+ *   feel* ..................... weak / normal / strong: how you felt, and what counts for next time
+ *   vFocus, fx* ............... focus mode: the simple workout screen
  *   SWP_* ..................... swap an exercise
  *   PN_* ...................... "rest is over" push notification
  *   gar* ...................... Garmin sleep sync
@@ -1111,7 +1113,7 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
       return null;
     }
     if (id === "settings") {
-      for (const k of ["trav", "inj", "expressWeeks", "sick"]) {
+      for (const k of ["trav", "inj", "expressWeeks", "sick", "easy"]) {
         if (k in v && !Array.isArray(v[k])) {
           delete v[k];
         }
@@ -1124,6 +1126,9 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
       }
       if (v.sick) {
         v.sick = v.sick.filter((p) => isO(p) && DS(p.from) && (p.to == null || DS(p.to)));
+      }
+      if (v.easy) {
+        v.easy = v.easy.filter((p) => isO(p) && DS(p.from) && DS(p.to));
       }
       if (v.inj) {
         v.inj = v.inj.filter(
@@ -1187,6 +1192,9 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
           if ("r" in q) {
             q.r = N(q.r);
           }
+          if ("h" in q && ![1, 2, 3].includes(q.h)) {
+            delete q.h;
+          }
           for (const f of ["t", "t2"]) {
             if (f in q) {
               q[f] = N(q[f]);
@@ -1199,6 +1207,11 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
     }
     for (const k of ["skip", "keep", "order"]) {
       if (k in v && !Array.isArray(v[k])) {
+        delete v[k];
+      }
+    }
+    for (const k of ["feel", "fa"]) {
+      if (k in v && ![1, 2, 3].includes(v[k])) {
         delete v[k];
       }
     }
@@ -2325,7 +2338,7 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
       const ex = EXBY[id];
       if (!ex) continue;
       let b = null;
-      for (const h of exHistory(id))
+      for (const h of exHistAll(id))
         for (const q of h.sets) {
           const sc = score(ex, q.w, q.r);
           if (sc > 0 && (!b || sc > b.s))
@@ -4987,22 +5000,33 @@ service cloud.firestore {
   // your last session and your best ever on a hold, before day d
   function holdHist(id, d, sides) {
     return memo("hh|" + id + "|" + d + "|" + sides, () => {
-      let last = null,
-        best = 0;
+      const all = [];
+      let best = 0;
       for (const x of Object.values(S.docs)) {
         if (!x || !x.date || x.date >= d || !x.ex) continue;
-        const sc = [];
+        const sc = [],
+          qs = [];
         for (const k in x.ex)
           if (k.split("@")[0] === id)
             for (const q of x.ex[k] || []) {
               const v = holdScore(q, sides);
-              if (v > 0) sc.push(v);
+              if (v > 0) {
+                sc.push(v);
+                qs.push(q);
+              }
             }
         if (!sc.length) continue;
         best = Math.max(best, ...sc);
-        if (!last || x.date > last.date) last = { date: x.date, sets: sc };
+        all.push({ date: x.date, sets: sc, f: feelOf(x, qs) });
       }
-      return { last, best };
+      all.sort((a, b) => (a.date < b.date ? -1 : 1));
+      return {
+        last:
+          feelMark(all)
+            .filter((h) => !h.skip)
+            .pop() || null,
+        best,
+      };
     });
   }
   // today's target: a little more than your best last time (the same in easy weeks); fixed for stretches
@@ -5291,6 +5315,7 @@ service cloud.firestore {
       intro: true,
       scroll: true,
       swipe: true,
+      focus: false,
       tabs: null,
       hide: [],
       freeze: true,
@@ -5766,6 +5791,15 @@ service cloud.firestore {
             "RIR 3–4",
             "2 sets per exercise, about 70% of your old weights, never to failure.",
           );
+    const ez = easyOn(d);
+    if (ez)
+      return P(
+        "deload",
+        "Easy week",
+        (s) => Math.max(1, Math.ceil(s / 2)),
+        "RIR 3–4",
+        `Half the sets, same weights, until ${fDM(ez.to)}. Let your body catch up.`,
+      );
     if (w <= 4)
       return P("build", "Build", (s) => s, "RIR 2–3", "Full sets. Add weight every week, still no failure.");
     if (w <= 8)
@@ -6047,11 +6081,12 @@ service cloud.firestore {
           const exId = k.split("@")[0];
           for (const st of doc.ex[k] || [])
             if (st && st.ok && (st.w != null || st.r != null))
-              (byEx[exId] || (byEx[exId] = [])).push(
-                st.dk
-                  ? { w: st.w ?? 0, r: st.r ?? 0, dw: st.dw ?? null, dr: st.dr ?? null }
-                  : { w: st.w ?? 0, r: st.r ?? 0 },
-              );
+              (byEx[exId] || (byEx[exId] = [])).push({
+                w: st.w ?? 0,
+                r: st.r ?? 0,
+                ...(st.dk ? { dw: st.dw ?? null, dr: st.dr ?? null } : {}),
+                ...(st.h ? { h: st.h } : {}),
+              });
         }
         for (const exId in byEx) {
           const sets = byEx[exId];
@@ -6063,18 +6098,142 @@ service cloud.firestore {
             e1 = Math.max(e1, q.w * (1 + q.r / 30));
             br = Math.max(br, q.r);
           }
-          (H[exId] || (H[exId] = [])).push({ date: doc.date, sets, top, e1, br });
+          (H[exId] || (H[exId] = [])).push({ date: doc.date, sets, top, e1, br, f: feelOf(doc, sets) });
         }
       }
+      for (const exId in H) feelMark(H[exId]);
       return H;
     });
   }
-  const exHistory = (exId) => allHistory()[exId] || [];
+  // every session of an exercise, weak ones too: for records and "has it been logged?"
+  const exHistAll = (exId) => allHistory()[exId] || [];
+  // the sessions that count: targets, stats, trend and plateaus are built on these
+  const exHistory = (exId) => memo("Hc|" + exId, () => exHistAll(exId).filter((h) => !h.skip));
   const lastBefore = (exId, d) => {
     const h = exHistory(exId);
     for (let i = h.length - 1; i >= 0; i--) if (h[i].date < d) return h[i];
     return null;
   };
+
+  /* ================= how you feel: weak / normal / strong =================
+     doc.feel = your answer before the workout (1 weak, 2 normal, 3 strong)
+     set.h    = how you felt on that set, same scale; set.ha = 1 when it was carried over, not tapped
+     doc.fa   = your answer at the end of the day, when it differs from what the sets say; it wins over everything
+     A weak session stays in the log and keeps its points and records, but it is never the reference for your next
+     targets, stats or trend. The third weak one in a row counts again: by then it's your level, not a bad day. */
+  const FEEL = ["", "Weak", "Normal", "Strong"];
+  const FEEL_C = ["", "var(--warn)", "var(--c)", "var(--good)"];
+  // how a group of sets felt as a whole (0 = you never said)
+  function feelOf(doc, sets) {
+    if (doc.fa) return doc.fa;
+    const v = sets.map((q) => q.h || doc.feel || 0);
+    if (!v.some(Boolean)) return 0;
+    const n = (x) => v.filter((y) => y === x).length;
+    return n(1) * 2 >= v.length ? 1 : n(3) * 2 > v.length ? 3 : 2;
+  }
+  const okSetsOf = (doc, k) => ((doc && doc.ex && doc.ex[k]) || []).filter((q) => q && q.ok);
+  const feelEx = (doc, k) => (doc ? feelOf(doc, okSetsOf(doc, k)) : 0);
+  const feelDay = (doc) =>
+    doc
+      ? feelOf(
+          doc,
+          Object.keys(doc.ex || {}).flatMap((k) => okSetsOf(doc, k)),
+        )
+      : 0;
+  // marks what doesn't count in a list of sessions sorted by date ({f}): weak ones, unless there is nothing before them
+  // or it's the third in a row
+  function feelMark(list) {
+    let run = 0,
+      base = false;
+    for (const h of list) {
+      run = h.f === 1 ? run + 1 : 0;
+      h.skip = h.f === 1 && base && run < 3;
+      if (!h.skip) base = true;
+    }
+    return list;
+  }
+  // the weak session of this exercise that was left out just before day d (its date, or null)
+  function feelSkipped(id, d) {
+    const h = exHistAll(id).filter((x) => x.date < d);
+    return h.length && h[h.length - 1].skip ? h[h.length - 1].date : null;
+  }
+  // how you feel right now on exercise k: its last set, else your last two exercises when they agree, else the answer
+  // you gave before the workout
+  function feelNow(d, k) {
+    const doc = dayDoc(d);
+    if (!doc) return 0;
+    if (doc.done && doc.fa) return doc.fa;
+    const own = okSetsOf(doc, k)
+      .filter((q) => q.h)
+      .pop();
+    if (own) return own.h;
+    const v = plan(d)
+      .filter((x) => x.k !== k && okSetsOf(doc, x.k).some((q) => q.h && !q.ha))
+      .map((x) => feelEx(doc, x.k))
+      .slice(-2);
+    return v.length === 2 && v[0] === v[1] ? v[0] : doc.feel || 0;
+  }
+  // the finished lifting days before d (d included when it's done), newest first, easy weeks left out
+  function feelDays(d, n) {
+    const out = [];
+    for (let i = 0; i <= 120 && out.length < n; i++) {
+      const x = addD(d, -i),
+        doc = dayDoc(x);
+      if (doc && doc.done && !wkOf(x).light && !["deload", "re", "pre"].includes(phase(x).key))
+        out.push({ d: x, f: feelDay(doc) });
+    }
+    return out;
+  }
+  // easy week: [{from, to}], half the sets at the same weights, like a deload
+  const easyList = () => (S.docs.settings && S.docs.settings.easy) || [];
+  const easyOn = (d) => easyList().find((p) => p.from <= d && d <= p.to) || null;
+  // three weak days in a row (and no easy week since): time to propose one. Returns the last weak day.
+  function feelTired(d) {
+    if (easyOn(d) || !["build", "push"].includes(phase(d).key)) return null;
+    const L = feelDays(d, 3);
+    if (L.length < 3 || L.some((x) => x.f !== 1) || diffD(L[0].d, d) > 10) return null;
+    if (easyList().some((p) => p.to >= L[2].d)) return null;
+    return L[0].d;
+  }
+  // what tends to come before your weak days, learned from the last 4 months: short nights, or training days in a row
+  function feelLearn(d) {
+    return memo("fll|" + d, () => {
+      const R = feelDays(addD(d, -1), 60).filter((x) => x.f);
+      const out = [];
+      const test = (is, txt) => {
+        const g = [0, 0],
+          w = [0, 0];
+        for (const x of R) {
+          const v = is(x.d);
+          if (v == null) continue;
+          g[+v]++;
+          if (x.f === 1) w[+v]++;
+        }
+        if (g[0] < 3 || g[1] < 3) return;
+        const a = w[1] / g[1],
+          b = w[0] / g[0];
+        if (a >= 0.5 && a >= 2 * b) out.push({ gain: a - b, is, txt: txt(w[1], g[1]) });
+      };
+      for (const h of [6, 6.5, 7])
+        test(
+          (x) => {
+            const s = sleepH((dayDoc(x) || {}).sleep);
+            return s == null ? null : s < h;
+          },
+          (w, n) => `you felt weak after ${w} of your ${n} nights under ${fH(h)}`,
+        );
+      test(
+        (x) => [1, 2].every((i) => isDone(addD(x, -i))),
+        (w, n) => `you felt weak on ${w} of your ${n} third training days in a row`,
+      );
+      return out.sort((a, b) => b.gain - a.gain);
+    });
+  }
+  // the learned warning that fits today, before you answer ("" when none does)
+  function feelWarn(d) {
+    const f = feelLearn(d).find((x) => x.is(d));
+    return f ? f.txt[0].toUpperCase() + f.txt.slice(1) : "";
+  }
   function bwSeries() {
     return memo("bw", () =>
       Object.values(S.docs)
@@ -8051,6 +8210,7 @@ service cloud.firestore {
     syncLevelBadge();
     for (const k in CH) delete CH[k];
     view.innerHTML = fn();
+    fxPage();
     syncStw();
     view.querySelectorAll(".note-pill").forEach((b) => {
       b.querySelector("span").textContent = notes()[b.dataset.v] || "";
@@ -9634,7 +9794,7 @@ service cloud.firestore {
   }
 
   function trophyFX(t, e) {
-    if (REDUCED) {
+    if (REDUCED || focusOn()) {
       return toast(`Trophy unlocked: ${t.n}`);
     }
     const s = document.createElement("div");
@@ -9811,7 +9971,7 @@ service cloud.firestore {
       <button class="tlh-o" data-act="dayopts" aria-label="Day options: express, travel, exam week, sick, edit plan">${IC_MORE}</button>
       <div class="tlh-p"><div class="tlh-bar"><i id="tlbar" style="width:${o.tot ? ((o.ok / o.tot) * 100).toFixed(1) : 0}%"></i></div><span class="small muted"><b class="num" id="rok">${o.ok}/${o.tot}</b> sets</span></div>
       ${tmrHTML(t)}</section>`;
-    f += e + sickDayCard(t) + injCard(t);
+    f += feelCard(t) + e + sickDayCard(t) + injCard(t);
     f += `<div id="exlist" class="exlist tlist">${exList(t)}</div>`;
     if (t === l) {
       f += CZ_zone(t);
@@ -9949,6 +10109,11 @@ service cloud.firestore {
         lv = Math.min(lv, 1);
         why.push(`low energy in your last 2 sessions (${eAvg}/5)`);
       }
+      const fl = feelDays(addD(t, -1), 2);
+      if (fl.length === 2 && fl.every((x) => x.f === 1)) {
+        lv = Math.min(lv, 1);
+        why.push("you felt weak in your last 2 sessions");
+      }
       return {
         lv,
         h0,
@@ -9964,41 +10129,6 @@ service cloud.firestore {
   function CZ_ch(t, k) {
     const d = dayDoc(t);
     return (d && d.cz && d.cz[k]) || null;
-  }
-
-  const CZ_FR = {
-    1: 4,
-    2: 2.5,
-    3: 1,
-    4: 0,
-  };
-
-  const CZ_FL = {
-    1: "Easy",
-    2: "Good",
-    3: "Hard",
-    4: "Max",
-  };
-
-  function CZ_tr_(t, l) {
-    const m = String(effFor(t, l) || "").match(/RIR\s*(\d)(?:\s*[–-]\s*(\d))?/);
-    return m ? [+m[1], m[2] != null ? +m[2] : +m[1]] : null;
-  }
-
-  function CZ_raw(id, d) {
-    const x = dayDoc(d);
-    const o = [];
-    if (x && x.ex) {
-      for (const k in x.ex)
-        if (k.split("@")[0] === id) {
-          for (const y of x.ex[k] || []) {
-            if (y && y.ok) {
-              o.push(y);
-            }
-          }
-        }
-    }
-    return o;
   }
 
   function CZ_learn(l, t) {
@@ -10066,7 +10196,6 @@ service cloud.firestore {
     }
     let n = 0;
     let dev = 0;
-    let mx = 0;
     let lifts = 0;
     for (const s of plan(t)) {
       if (s.k === ex || s.skip) {
@@ -10097,9 +10226,6 @@ service cloud.firestore {
         dev += y.r - tr;
         n++;
         c++;
-        if (y.f === 4) {
-          mx++;
-        }
       });
       if (c) {
         lifts++;
@@ -10109,65 +10235,287 @@ service cloud.firestore {
       ? {
           n,
           dev: dev / n,
-          mx,
           lifts,
         }
       : null;
   }
 
-  function CZ_efRow(t, s, i, C, h) {
-    if (SET().coach === "off" || t !== today() || !C || !C.ok || C.f != null) {
-      return "";
+  // how far a ticked set landed from its target, in reps (weight differences are converted with the estimated max)
+  function feelDev(t, it, i) {
+    const P = CZ_plan(t, it);
+    const o = P && P.opts.length ? CZ_opt(t, it) || P.opts.find((x) => x.id === P.rec) : null;
+    const q = (((dayDoc(t) || {}).ex || {})[it.k] || [])[i];
+    if (!o || !q || q.r == null) {
+      return 0;
     }
-    let li = -1;
-    (h || []).forEach((y, j) => {
-      if (y && y.ok) {
-        li = j;
-      }
-    });
-    if (li !== i) {
-      return "";
+    const w = o.ws[Math.min(i, o.ws.length - 1)];
+    const r = o.rs[Math.min(i, o.rs.length - 1)];
+    if (it.ex.bw) {
+      return Math.round(score(it.ex, q.w, q.r) - score(it.ex, w, r));
     }
-    return `<div class="cz-ef"><span>How hard was set ${i + 1}?</span>${[1, 2, 3, 4].map((f) => `<button data-act="czef" data-v="${s.k}|${i}|${f}">${CZ_FL[f]}<small>${f === 1 ? "4+ left" : f === 2 ? "2–3 left" : f === 3 ? "1 left" : "0 left"}</small></button>`).join("")}</div>`;
+    return q.w > 0 && w > 0 ? Math.round(30 * (score(it.ex, q.w, q.r) / w - 1)) - r : q.r - r;
   }
 
-  function CZ_efDom(e, n, k, i, c, r) {
-    try {
-      const ex = e.closest(".ex");
-      if (ex) {
-        ex.querySelectorAll(".cz-ef").forEach((x) => x.remove());
+  // the one question after a set: {q, v (the answer shown as chosen), all (it's about the whole exercise)}
+  function feelAsk(t, k, i) {
+    const it = plan(t).find((x) => x.k === k);
+    const a = (((dayDoc(t) || {}).ex || {})[k] || [])[i];
+    if (!it || !a || !a.ok) {
+      return null;
+    }
+    const n = setsFor(t, it.ex, k);
+    const all = okSetsOf(dayDoc(t), k).length >= n && n > 1;
+    const v = all ? feelEx(dayDoc(t), k) : a.h || 0;
+    let q = all ? `How was ${it.ex.n.split(" (")[0]}?` : `How did set ${i + 1} feel?`;
+    if (a.h && !a.ha) {
+      if (v === 1) {
+        q = all ? "Noted. It won't count for next time" : "Noted. Lighter from here";
       }
-      const h = CZ_efRow(
-        n,
-        {
-          k,
-        },
-        i,
-        c,
-        r,
-      );
-      if (h) {
-        e.insertAdjacentHTML("afterend", h);
+    } else if (!it.ex.chk) {
+      const dv = feelDev(t, it, i);
+      if (dv <= -2 && v !== 1) {
+        q = `${-dv} reps under plan. Weak today?`;
+      } else if (dv >= 2 && v !== 3) {
+        q = v === 1 ? "Stronger than you said?" : `${dv} reps over plan. Strong today?`;
       }
-    } catch (_) {}
+    }
+    return { q, v, all };
   }
 
-  function CZ_ef(e) {
-    const [k, i, f] = String(e.dataset.v).split("|");
-    const n = S.sel;
-    const o = ensureDay(n);
-    const a = o.ex && o.ex[k];
-    if (!a || !a[+i]) {
+  const feelBtns = (act, v, on) =>
+    [1, 2, 3]
+      .map(
+        (f) =>
+          `<button data-act="${act}" data-v="${v ? v + "|" : ""}${f}" aria-pressed="${on === f}" style="--f:${FEEL_C[f]}">${FEEL[f]}</button>`,
+      )
+      .join("");
+
+  // the question under the set you just ticked (exercise cards)
+  function feelRow(t, k, i) {
+    if (SET().coach === "off" || t !== wkDay() || isDone(t) || wkOf(t).light) {
+      return "";
+    }
+    const arr = ((dayDoc(t) || {}).ex || {})[k] || [];
+    if (arr.reduce((l, y, j) => (y && y.ok ? j : l), -1) !== i) {
+      return "";
+    }
+    const A = feelAsk(t, k, i);
+    return A
+      ? `<div class="cz-ef"><span>${escH(A.q)}</span>${feelBtns("feelset", k + "|" + i, A.v)}</div>`
+      : "";
+  }
+
+  // the last set of an exercise closes its card, so its question moves to the top of the next one
+  function feelPend(t, k) {
+    const l = S.lastTick;
+    return l && l.d === t && l.k !== k && Date.now() - l.at < 10 * 60000 ? feelRow(t, l.k, l.i) : "";
+  }
+
+  function feelRowDom(row, d, k, i) {
+    const ex = row.closest(".ex");
+    if (ex) {
+      ex.querySelectorAll(".cz-ef").forEach((x) => x.remove());
+      row.insertAdjacentHTML("afterend", feelRow(d, k, i));
+    }
+  }
+
+  // new targets need a clean slate: forget the options picked before for exercises that aren't finished
+  function feelFresh(d) {
+    const doc = ensureDay(d);
+    if (!doc.cz) {
       return;
     }
-    a[+i] = {
-      ...a[+i],
-      f: +f,
-    };
-    touch("d" + n);
-    if (!replaceCard(k)) {
+    const cz = { ...doc.cz };
+    for (const it of plan(d)) {
+      if (okSetsOf(doc, it.k).length < setsFor(d, it.ex, it.k)) {
+        delete cz[it.k];
+      }
+    }
+    doc.cz = cz;
+  }
+
+  // Weak / Normal / Strong tapped after a set
+  function feelSetAct(b) {
+    const [k, i, f] = b.dataset.v.split("|");
+    const d = S.sel;
+    const doc = ensureDay(d);
+    const A = feelAsk(d, k, +i);
+    if (!A) {
+      return;
+    }
+    const was = feelNow(d, "");
+    for (const q of A.all ? okSetsOf(doc, k) : [doc.ex[k][+i]]) {
+      q.h = +f;
+      delete q.ha;
+    }
+    feelFresh(d);
+    touch("d" + d);
+    const now = feelNow(d, "");
+    if (now !== was && now) {
+      toast(
+        now === 1
+          ? "Two weak exercises in a row, so the rest is lighter today"
+          : now === 3
+            ? "Two strong exercises in a row, so the rest goes up"
+            : "Back to normal targets for the rest",
+      );
+    }
+    feelDraw(k);
+  }
+
+  // Weak / Normal / Strong tapped before the workout (tap it again to take it back)
+  function feelDayAct(b) {
+    const d = S.sel;
+    const doc = ensureDay(d);
+    const f = +b.dataset.v;
+    if (doc.feel === f) {
+      delete doc.feel;
+    } else {
+      doc.feel = f;
+    }
+    feelFresh(d);
+    touch("d" + d);
+    feelDraw();
+  }
+
+  // the answer at the end: it wins over what the sets say, unless it's the same thing
+  function feelEndAct(b) {
+    const d = b.dataset.d;
+    const doc = ensureDay(d);
+    const f = +b.dataset.v;
+    delete doc.fa;
+    if (feelDay(doc) !== f) {
+      doc.fa = f;
+    }
+    touch("d" + d);
+    document.querySelectorAll(`.feel-end[data-d="${d}"]`).forEach((x) => (x.outerHTML = feelEnd(d)));
+    if (focusOn()) {
+      fxDraw();
+    }
+  }
+
+  function feelDraw(k) {
+    if (focusOn()) {
+      return fxDraw();
+    }
+    const y = scrollY;
+    if (!k) {
+      render(false);
+      scrollTo(0, y);
+      return;
+    }
+    const c = view.querySelector(`.ex[data-card="${k}"]:not(.fold) .cz-ef`);
+    if (!c || !replaceCard(k)) {
       flipList();
     }
+  }
+
+  // what the end answer means for next time
+  function feelEndTxt(d) {
+    const doc = dayDoc(d);
+    const f = feelDay(doc);
+    if (!f) {
+      return "Weak days don't count for next time.";
+    }
+    const weak = plan(d).filter((it) => feelEx(doc, it.k) === 1);
+    if (f === 1) {
+      const good = plan(d).filter((it) => feelEx(doc, it.k) > 1);
+      if (good.length) {
+        return `Saved. Only <b>${escH(good.map((it) => it.ex.n.split(" (")[0]).join(", "))}</b> count${good.length > 1 ? "" : "s"} for next time.`;
+      }
+      const skip = Object.values(allHistory()).some((H) => H.some((h) => h.date === d && h.skip));
+      const prev = CZ_lastSess(d);
+      return skip
+        ? `Saved, but <b class="fe-w">not counted</b>. ${prev ? `Next time starts from <b>${fDM(prev)}</b>.` : ""}`
+        : "Saved. It counts this time: there is nothing better to start from yet.";
+    }
+    if (weak.length) {
+      return `Saved and counted, except <b class="fe-w">${escH(weak.map((it) => it.ex.n.split(" (")[0]).join(", "))}</b>.`;
+    }
+    return "Saved and counted. Next time builds on today.";
+  }
+
+  const feelEnd = (d) =>
+    `<div class="feel-end" data-d="${d}"><div class="feel-b">${feelBtns("feelend", "", feelDay(dayDoc(d))).replaceAll("<button", `<button data-d="${d}"`)}</div><p>${feelEndTxt(d)}</p></div>`;
+
+  // the question before the workout (Today), and the easy week when you need one
+  function feelLine(t) {
+    const f = (dayDoc(t) || {}).feel || 0;
+    if (f === 1) {
+      return `<b class="fe-w">Lighter today</b>, and it won't count`;
+    }
+    if (f === 3) {
+      return `<b class="fe-s">Heavier</b> where it makes sense`;
+    }
+    const w = f ? "" : feelWarn(t);
+    if (w) {
+      return escH(w);
+    }
+    const ph = phase(t);
+    if (ph.key === "deload" || ph.key === "re") {
+      return `${ph.label}: ${ph.key === "deload" ? "same weights, half the sets" : "light weights, 2 sets each"}`;
+    }
+    const c = {};
+    let sk = null;
+    for (const it of plan(t)) {
+      const P = it.skip ? null : CZ_plan(t, it);
+      if (P && P.opts.length) {
+        c[P.rec] = (c[P.rec] || 0) + 1;
+      }
+      sk = sk || (P && feelSkipped(it.ex.id, t));
+    }
+    if (sk) {
+      return `<b class="fe-w">${fDM(sk)}</b> was a weak day, so it's skipped`;
+    }
+    const n = (x) => `${x} exercise${x === 1 ? "" : "s"}`;
+    const p = [c.reps && `<b>+1 rep</b> on ${n(c.reps)}`, c.up && `<b>more weight</b> on ${n(c.up)}`].filter(
+      Boolean,
+    );
+    return p.length ? `Today: ${p.join(", ")}` : "Today: same weights as last time";
+  }
+
+  function feelCard(t) {
+    if (SET().coach === "off" || t !== wkDay() || isDone(t) || wkOf(t).light || wkOf(t).rest) {
+      return "";
+    }
+    return (
+      feelEasy(t) +
+      (counts(t).ok || (liveNow(t) && (dayDoc(t) || {}).feel)
+        ? ""
+        : `<section class="card feel" style="--c:${TYPES[wkOf(t).type]}"><b>How do you feel today?</b><div class="feel-b">${feelBtns("feelday", "", (dayDoc(t) || {}).feel || 0)}</div><p>${feelLine(t)}</p></section>`)
+    );
+  }
+
+  function feelEasy(t) {
+    const on = easyOn(t);
+    if (on) {
+      return `<section class="card feel ez"><p><b>Easy week</b> until ${fDM(on.to)}: same weights, half the sets.</p><button class="linkb" data-act="easyend">End it</button></section>`;
+    }
+    const w = feelTired(t);
+    if (!w || lsGet("aub.easyno") === w) {
+      return "";
+    }
+    return `<section class="card feel ez"><p><b>3 weak days in a row.</b> That's fatigue, not bad luck. An easy week (same weights, half the sets) usually brings your strength back.</p><div class="feel-ez"><button class="btn sm" data-act="easygo">Easy week from today</button><button class="linkb" data-act="easyno" data-v="${w}">Not now</button></div></section>`;
+  }
+
+  function easyAct(a, b) {
+    const t = today();
+    if (a === "easygo") {
+      setPath("easy", [...easyList(), { from: t, to: addD(t, 6) }]);
+      toast(`Easy week until ${fDM(addD(t, 6))}`);
+    } else if (a === "easyend") {
+      setPath(
+        "easy",
+        easyList()
+          .map((p) => (p.from <= t && t <= p.to ? { ...p, to: addD(t, -1) } : p))
+          .filter((p) => p.from <= p.to),
+      );
+      lsSet("aub.easyno", (feelDays(t, 1)[0] || {}).d || "");
+      toast("Back to the normal plan");
+    } else {
+      lsSet("aub.easyno", b.dataset.v);
+    }
+    feelDraw();
   }
 
   function CZ_hide() {
@@ -10202,7 +10550,11 @@ service cloud.firestore {
     const g = H[H.length - 1] || null;
     const ph = phase(t);
     const day = dayDoc(t);
-    const rd = CZ_ready(t);
+    const fe = feelNow(t, k);
+    const rd0 = CZ_ready(t);
+    // you know better than the sleep numbers: "normal" or "strong" lifts the hold (never when you're sick)
+    const felt = fe >= 2 && rd0.lv === 0 && !sickOn(t);
+    const rd = felt ? { ...rd0, lv: 1 } : rd0;
     const st = CZ_step(l);
     const rir = effFor(t, l) || "RIR 1–2";
     const rest = l.restL ? l.restL : "2 min";
@@ -10240,8 +10592,10 @@ service cloud.firestore {
     const list = setsLine(g.sets.slice(0, 4), l);
     P.tr = tr;
     P.gap = gap;
+    P.skip = feelSkipped(l.id, t);
     P.basis =
       `Last time (${fDM(g.date)}): ${list}.` +
+      (P.skip ? ` ${fDM(P.skip)} was a weak day, so it doesn't count.` : "") +
       (tr ? ` Trend from ${tr.n} sessions since ${fDM(tr.first)}.` : "");
     const plw = day && day.plw && day.plw[k] != null ? day.plw[k] : null;
     const trT = CZ_trTxt(l, tr);
@@ -10313,7 +10667,11 @@ service cloud.firestore {
       );
     }
     const pl =
-      ["build", "push"].includes(ph.key) && t === today() && !(day && day.plw && k in day.plw)
+      ["build", "push"].includes(ph.key) &&
+      t === today() &&
+      !(day && day.plw && k in day.plw) &&
+      fe !== 1 && // a weak day goes lighter first; focus mode has no room for the plateau doctor
+      !focusOn()
         ? plateauOf(l, t)
         : null;
     if (pl) {
@@ -10382,10 +10740,9 @@ service cloud.firestore {
             dl.map((d) => Math.max(lo || 1, CZ_pred(l, e1, dW[0], lo, hi) - d)),
           )
         : null;
-    const raw = CZ_raw(l.id, g.date).slice(0, Math.max(p, 1));
-    const efs = raw.filter((y) => y.f).map((y) => y.f);
-    const rirL = efs.length ? efs.reduce((a, f) => a + CZ_FR[f], 0) / efs.length : null;
-    const tR = CZ_tr_(t, l);
+    // reps you'd get at weight w with an estimated max of e
+    const at = (e, w) =>
+      l.bw ? Math.floor(e - (w || 0) * 0.5 + 1e-6) : w > 0 ? Math.floor(30 * (e / w - 1) + 1e-6) : hi || 0;
     const lr = CZ_learn(l, t);
     const mu = CZ_musc(l, t);
     const lv_ =
@@ -10398,8 +10755,11 @@ service cloud.firestore {
     const prevTop =
       H.length >= 2 && hi && H[H.length - 2].sets.slice(0, Math.max(p, 1)).every((x) => x.r >= hi);
     const fac = [`last session ${fDM(g.date)}`];
-    if (efs.length) {
-      fac.push(`effort ${efs.map((f) => CZ_FL[f]).join(", ")}`);
+    if (fe) {
+      fac.push(`you feel ${FEEL[fe].toLowerCase()} today`);
+    }
+    if (g.f) {
+      fac.push(`you felt ${FEEL[g.f].toLowerCase()} last time`);
     }
     if (tr) {
       fac.push(`trend ${tr.wk >= 0 ? "+" : "−"}${Math.abs(tr.wk).toFixed(1)}%/week`);
@@ -10430,12 +10790,6 @@ service cloud.firestore {
       fac.push("travel");
     }
     P.basis = `${P.basis} Factors used: ${fac.join(" · ")}.`;
-    const effTxt =
-      rirL != null
-        ? ` Your effort log says about ${rirL >= 3.5 ? "4+" : rirL.toFixed(rirL % 1 ? 1 : 0)} reps left on average${tR ? ` (target ${tR[0] === tR[1] ? tR[0] : tR[0] + "–" + tR[1]})` : ""}.`
-        : "";
-    const easy = rirL != null && efs.length >= 2 && tR && rirL >= tR[1] + 1.5 && lo && minR >= lo;
-    const limit = rirL != null && efs.length >= 2 && tR && tR[0] >= 1 && rirL <= 0.3;
     const jumpBad = lr.j >= 3 && lr.rate < 0.5;
     const muFresh = mu && mu.days <= 1 && mu.sets >= 4;
     const downTh = goal_ === "cut" ? 2 : 1;
@@ -10495,16 +10849,14 @@ service cloud.firestore {
       why = `All sets hit ${hi} last time (${list}), but your history says weight jumps on this lift often fail: only ${lr.ok} of ${lr.j} held in range the session after.${trT}`;
       how = `Repeat ${CZ_wf(l, W)} once more and hit ${hi} on every set again, ideally with a rep to spare. Then add weight.`;
       goal = "Two top-of-range sessions in a row make the next jump stick, instead of bouncing back down.";
-    } else if (allTop || easy) {
+    } else if (allTop) {
       rec = "up";
-      why = allTop
-        ? `All ${S.length} sets reached the top of the ${l.r} range last time (${list}). In double progression that is the signal: the weight has become too light for this range.${effTxt}${trT}`
-        : `You're not at ${hi} reps yet (${list}), but you logged the sets as easy.${effTxt} Too far from failure means too little stimulus, so the weight can go up now.${trT}`;
+      why = `All ${S.length} sets reached the top of the ${l.r} range last time (${list}). In double progression that is the signal: the weight has become too light for this range.${trT}`;
       how = `Use ${CZ_wf(l, upW[0])}${upW.some((w) => w !== upW[0]) ? " (each set " + kg(st) + " kg heavier than last time)" : ""}. Expect about ${pr} reps on set 1, based on your estimated max of ${kg(Math.round(e1 * 2) / 2)}${l.bw ? "" : " kg"}. ${restoreTxt}${rd.lv === 1 ? " Recovery is a bit low (" + rd.why.join(", ") + "), so if set 1 lands under " + lo + ", go back to " + CZ_wf(l, W) + "." : ""}${muFresh ? ` You trained ${String(l.m).toLowerCase()} yesterday (${mu.sets} sets), so expect a rep less than usual.` : ""}${best && score(l, upW[0], pr) > best * 1.002 ? ` Hitting ${pr} reps would be a new record (estimated max ${kg(Math.round(score(l, upW[0], pr) * 2) / 2)} vs best ${kg(Math.round(best * 2) / 2)}).` : ""}${lr.j >= 2 && lr.rate >= 0.75 ? ` Your jumps on this lift usually hold (${lr.ok}/${lr.j}).` : ""}`;
       goal = `Heavier weight in the same rep range is the main driver of muscle growth over months. When all sets hit ${hi} again, the coach adds weight again.`;
     } else if (lo && minR < lo - downTh && down) {
       rec = "down";
-      why = `Last time some sets dropped to ${minR} reps, ${lo - minR} under the ${l.r} range (${list}). Sets that far under the range add more fatigue and form risk than growth.${effTxt}${trT}`;
+      why = `Last time some sets dropped to ${minR} reps, ${lo - minR} under the ${l.r} range (${list}). Sets that far under the range add more fatigue and form risk than growth.${trT}`;
       how = `Use ${CZ_wf(l, dW[0])} (${pct}% less) and aim for ${down.rs.join("/")} reps.${dropTxt || " " + restoreTxt}`;
       goal = `Get every set back in the ${l.r} range, where you can add reps again. One small step back, then steady progress.`;
     } else if (lo && minR < lo) {
@@ -10512,12 +10864,11 @@ service cloud.firestore {
       why = `Some sets landed just under ${lo} reps last time (${list}). The weight is right at your limit for this range.${trT}`;
       how = `Keep ${CZ_wf(l, W)} and get every set to at least ${lo} reps.${dropTxt || " " + restoreTxt}`;
       goal = "Own this weight first. Once all sets are in range, add reps, then weight.";
-    } else if (limit && reps) {
+    } else if (g.f === 3 && reps) {
       rec = "keep";
-      why = `You logged every set at max effort last time (${list}), but this lift is meant to stop ${tR[0]}–${tR[1]} reps short of failure. Going to failure every time builds fatigue faster than muscle.${trT}`;
-      how = `Same weights and reps as last time, but leave ${tR[0]} rep${tR[0] > 1 ? "s" : ""} in the tank on each set. If that feels easy, add a rep next time.`;
-      goal =
-        "Train hard but not to failure: nearly the same growth, much better recovery and progress over weeks.";
+      why = `Last time was one of your strong days (${list}). Matching a strong day on a normal one is already progress.${trT}`;
+      how = `Same weights and reps as last time. If you feel strong today too, say so and the coach goes up. ${restoreTxt}`;
+      goal = "Turn your best days into your normal level, instead of chasing a peak every week.";
     } else if (muFresh && reps) {
       rec = "keep";
       why = `You trained ${String(l.m).toLowerCase()} yesterday (${mu.sets} sets on ${fDM(mu.d)}). A muscle needs about 48 h to recover from hard sets, so a rep record today is unlikely.${trT}`;
@@ -10534,6 +10885,73 @@ service cloud.firestore {
       how = `Match last time, then add a rep where you can. ${restoreTxt}`;
       goal = "Keep progressing one small step at a time.";
     }
+    // today's feeling on top of the normal plan
+    const norm = { up, reps, keep, down }[rec];
+    let mood = null;
+    if (fe === 1 && rec !== "down") {
+      // about 5% off your estimated max, or what today's sets show if that's less
+      const now = Math.max(0, ...okSetsOf(day, k).map((q) => score(l, q.w, q.r)));
+      const e = Math.min(e1 * 0.95, now || e1);
+      const wW = ws_.map((w) => {
+        const v = CZ_rd(w * 0.95, st);
+        return Math.max(0, v >= w ? w - st : v);
+      });
+      const low = Math.max(1, (lo || 1) - 2);
+      // one plate step can be far more than 5% on light weights: then the reps go down instead
+      const byReps = !(W > 0) || (st / W > 0.08 && minR - 2 >= low);
+      mood = byReps
+        ? mk(
+            "weak",
+            "−2 reps",
+            ws_,
+            S.map((x) => Math.max(1, Math.min(x.r - 2, now && now < e1 * 0.95 ? at(now, x.w) : 99))),
+          )
+        : mk(
+            "weak",
+            `−${kg(ws_[0] - wW[0])} kg`,
+            wW,
+            dl.map((d) => Math.max(low, Math.min(hi || 99, at(e, wW[0])) - d)),
+          );
+      why = `You feel weak today, so the coach takes about 5% off instead of asking for more. A lighter set done well still keeps the muscle.${trT}`;
+      how = `Use ${CZ_wf(l, mood.ws[0])} for ${mood.rs.join("/")} reps, and rest the full time. If it goes better than expected, tap Normal or Strong after a set and the targets go back up.${pain ? " Stop the set if it hurts." : ""}`;
+      goal = `Keep the habit without digging a deeper hole. A weak session doesn't count: next time starts again from ${fDM(g.date)} (${list}).`;
+    } else if (
+      fe === 3 &&
+      !felt &&
+      !pain &&
+      gap <= 14 &&
+      rec !== "down" &&
+      !(lv_ && lv_.dev <= -1.5) &&
+      !(rd.lv === 0) &&
+      minR >= (lo || 1)
+    ) {
+      // a real step above the normal target; after a strong day the normal step is already enough
+      const eN = rec === "up" ? score(l, upW[0], pr) : score(l, ws_[0], hi ? Math.min(hi, rs_[0] + 1) : rs_[0] + 1);
+      const e = g.f === 3 ? Math.max(e1, eN) : Math.max(e1 * 1.025, eN * 1.01);
+      const heavier = allTop || (lo && at(e, upW[0]) >= lo && !(l.bw && !W));
+      const more = heavier ? 0 : g.f === 3 ? 1 : 2;
+      mood = heavier
+        ? mk(
+            "strong",
+            `+${kg(st)} kg`,
+            upW,
+            dl.map((d) => Math.max(lo || 1, Math.min(hi || 99, at(e, upW[0])) - d)),
+          )
+        : mk(
+            "strong",
+            `+${more} rep${more > 1 ? "s" : ""}`,
+            ws_,
+            S.map((x) => Math.min(hi || 99, x.r + more)),
+          );
+      why = `You feel strong today, and good days are when records happen. Last time: ${list}.${trT}`;
+      how = `Go for ${CZ_wf(l, mood.ws[0])} and ${mood.rs.join("/")} reps. ${restoreTxt} If set 1 lands well under that, tap Normal and the targets come back down.`;
+      goal = "Use the good days to move your level up. This session counts for next time.";
+    } else if (felt) {
+      how += ` You feel ${FEEL[fe].toLowerCase()} despite ${rd0.why.join(" and ")}, so the coach keeps the normal plan. If set 1 feels heavy, tap Weak.`;
+    }
+    if (mood) {
+      rec = mood.id;
+    }
     const all = [
       ["up", up],
       ["reps", reps],
@@ -10544,6 +10962,9 @@ service cloud.firestore {
     if (o.length > 3) {
       const ri = o.findIndex((x) => x.id === rec);
       o = ri <= 1 ? o.slice(0, 3) : o.slice(1);
+    }
+    if (mood) {
+      o = [mood, norm, norm === keep ? null : keep].filter(Boolean);
     }
     if (trav) {
       how += " Travel day: if the equipment is different, keep the same effort and ignore the exact weights.";
@@ -10558,18 +10979,29 @@ service cloud.firestore {
       how,
       goal,
       c:
-        rec === "up"
+        rec === "up" || rec === "strong"
           ? "var(--good)"
-          : rec === "down"
+          : rec === "down" || rec === "weak"
             ? "var(--warn)"
             : rec === "keep"
               ? "var(--core)"
               : "var(--pull)",
     });
     const ro = o.find((x) => x.id === rec);
-    P.tag = rec === "up" ? "Add weight" : rec === "reps" ? "Add reps" : rec === "down" ? "Ease off" : "Hold";
+    P.tag =
+      { up: "Add weight", reps: "Add reps", down: "Ease off", weak: "Go lighter", strong: "Go for it" }[rec] ||
+      "Hold";
     P.head = ro ? `${ro.label === "Same" ? "Repeat last time" : ro.label}: ${ro.sub}` : "";
     return P;
+  }
+
+  // once you've said how you feel (or in focus mode) the coach's pick applies by itself; your own pick always wins
+  function CZ_auto(t) {
+    const d = dayDoc(t);
+    if (focusOn() || (d && d.feel)) {
+      return true;
+    }
+    return !!d && Object.values(d.ex || {}).some((a) => (a || []).some((q) => q && q.ok && q.h && !q.ha));
   }
 
   function CZ_opt(t, s) {
@@ -10577,8 +11009,11 @@ service cloud.firestore {
       return null;
     }
     const P = CZ_plan(t, s);
-    const c = CZ_ch(t, s.k);
-    return P && c ? P.opts.find((o) => o.id === c) || null : null;
+    if (!P || !P.opts.length) {
+      return null;
+    }
+    const by = (id) => (id && P.opts.find((o) => o.id === id)) || null;
+    return by(CZ_ch(t, s.k)) || (CZ_auto(t) ? by(P.rec) : null);
   }
 
   function CZ_w(t, s, i, d) {
@@ -10610,6 +11045,12 @@ service cloud.firestore {
     if (a.length >= P.p) {
       return "";
     }
+    if (P.rec === "weak") {
+      const o = CZ_opt(t, P);
+      return o
+        ? `Lighter from here: next set ${CZ_wf(P.l, o.ws[Math.min(a.length, o.ws.length - 1)])} × ${o.rs[Math.min(a.length, o.rs.length - 1)]}.`
+        : "";
+    }
     if (x.r >= P.hi + 2) {
       return `Set ${x.i + 1}: ${x.r} reps is above the range. Add ${kg(P.st)} kg on the next set.`;
     }
@@ -10634,13 +11075,13 @@ service cloud.firestore {
     if (!P) {
       return "";
     }
-    const c = CZ_ch(t, s.k);
-    const co = c && P.opts.find((o) => o.id === c);
+    const co = CZ_opt(t, s);
+    const c = co && co.id;
     const lv = CZ_live(t, P);
     const opt = P.opts.length
       ? `<div class="cz-o" role="group" aria-label="Coach choices">${P.opts.map((o) => `<button data-act="czpick" data-v="${s.k}|${o.id}" aria-pressed="${c === o.id}"${o.id === P.rec ? ' class="rec"' : ""}><b>${o.label}</b><span class="num">${o.sub}</span>${o.id === P.rec ? "<i>Coach pick</i>" : ""}</button>`).join("")}</div>`
       : "";
-    return `<div class="cz-x" style="--k:${P.c}">${P.g ? `<p class="cz-lt">Last time (${fDM(P.g.date)}): <b class="num">${setsLine(P.g.sets.slice(0, 4), P.l)}</b></p>` : ""}<div class="cz-h"><span class="cz-tag">${COACH_IC && COACH_IC.star ? `<svg class="i" viewBox="0 0 24 24">${COACH_IC.star}</svg>` : ""}Coach</span><b>${co ? "Today: " + co.sub : P.head}</b>${co ? '<span class="cz-ok">Applied</span>' : P.opts.length ? '<span class="cz-q">Pick one</span>' : ""}</div>${co ? `<details class="cz-d cz-chg"><summary>Change</summary>${opt}</details>` : opt}${lv ? `<p class="cz-live">${lv}</p>` : ""}<details class="cz-d"><summary>Why, how and goal</summary>${CZ_body(P)}</details></div>`;
+    return `<div class="cz-x" style="--k:${P.c}">${P.g ? `<p class="cz-lt">Last time (${fDM(P.g.date)}): <b class="num">${setsLine(P.g.sets.slice(0, 4), P.l)}</b>${P.skip ? ` · <span class="fe-w">${fDM(P.skip)} was weak, skipped</span>` : ""}</p>` : ""}<div class="cz-h"><span class="cz-tag">${COACH_IC && COACH_IC.star ? `<svg class="i" viewBox="0 0 24 24">${COACH_IC.star}</svg>` : ""}Coach</span><b>${co ? "Today: " + co.sub : P.head}</b>${co ? '<span class="cz-ok">Applied</span>' : P.opts.length ? '<span class="cz-q">Pick one</span>' : ""}</div>${co ? `<details class="cz-d cz-chg"><summary>Change</summary>${opt}</details>` : opt}${lv ? `<p class="cz-live">${lv}</p>` : ""}<details class="cz-d"><summary>Why, how and goal</summary>${CZ_body(P)}</details></div>`;
   }
 
   function CZ_row(t, s) {
@@ -10665,6 +11106,7 @@ service cloud.firestore {
       ...(o.cz || {}),
     };
     const was = o.cz[k] === id;
+    const auto = CZ_auto(n);
     if (was) {
       delete o.cz[k];
     } else {
@@ -10674,7 +11116,13 @@ service cloud.firestore {
     const y = scrollY;
     render(false);
     scrollTo(0, y);
-    toast(was ? "Back to last time's numbers" : "Applied. Today's targets are updated");
+    toast(
+      was
+        ? auto
+          ? "Back to the coach's pick"
+          : "Back to last time's numbers"
+        : "Applied. Today's targets are updated",
+    );
   }
 
   function CZ_all(e) {
@@ -10692,6 +11140,9 @@ service cloud.firestore {
       }
       if (cl) {
         delete o.cz[s.k];
+        if (CZ_auto(n) && p.opts.some((x) => x.id === "keep")) {
+          o.cz[s.k] = "keep";
+        }
       } else {
         o.cz[s.k] = p.rec;
         c++;
@@ -10719,14 +11170,18 @@ service cloud.firestore {
 
   function CZ_lastSess(t) {
     const nm = wkOf(t).name;
+    const weak = [];
     for (let i = 1; i <= 70; i++) {
       const d = addD(t, -i);
       const x = dayDoc(d);
       if (x && x.done && !wkOf(d).light && wkOf(d).name === nm) {
-        return d;
+        if (feelDay(x) !== 1) {
+          return weak.length >= 3 ? weak[0] : d;
+        }
+        weak.push(d);
       }
     }
-    return null;
+    return weak[0] || null;
   }
 
   function CZ_sessStats(d) {
@@ -10736,6 +11191,7 @@ service cloud.firestore {
     let vol = 0;
     let prs = 0;
     const lifts = [];
+    const weak = [];
     const seen = new Set();
     for (const k in ex) {
       const id = k.split("@")[0];
@@ -10748,6 +11204,10 @@ service cloud.firestore {
       }
       seen.add(id);
       if (!S.length) {
+        continue;
+      }
+      if (feelOf(x, S) === 1 && feelDay(x) !== 1) {
+        weak.push(l.n.split(" (")[0]);
         continue;
       }
       sets += S.length;
@@ -10786,7 +11246,8 @@ service cloud.firestore {
     const z_ = counts(d);
     return {
       sets,
-      tot: z_.tot,
+      tot: weak.length ? 0 : z_.tot,
+      weak,
       vol,
       prs,
       dur: x.start && x.end ? x.end - x.start : null,
@@ -10865,7 +11326,7 @@ service cloud.firestore {
     const slots = day.light ? [] : plan(t).filter((s) => !s.skip);
     const plans = slots.map((s) => [s, CZ_plan(t, s)]).filter((x) => x[1]);
     const ch = plans.filter((x) => x[1].opts.length);
-    const applied = ch.filter((x) => CZ_ch(t, x[0].k));
+    const applied = ch.filter((x) => CZ_opt(t, x[0]));
     const rd = CZ_ready(t);
     const ph = phase(t);
     let h = "";
@@ -10876,6 +11337,8 @@ service cloud.firestore {
         reps: 0,
         keep: 0,
         down: 0,
+        weak: 0,
+        strong: 0,
       };
       let info = 0;
       for (const [, p] of plans) {
@@ -10896,6 +11359,8 @@ service cloud.firestore {
         cnt.reps && `${cnt.reps} add reps`,
         cnt.keep && `${cnt.keep} hold`,
         cnt.down && `${cnt.down} ease off`,
+        cnt.weak && `${cnt.weak} lighter`,
+        cnt.strong && `${cnt.strong} go for it`,
         nw && `${nw} new`,
         info - nw && `${info - nw} special`,
       ]
@@ -10909,9 +11374,15 @@ service cloud.firestore {
           : ph.key === "build"
             ? " Build weeks: add weight steadily but stay 2–3 reps from failure."
             : "";
+      const fd_ = (dayDoc(t) || {}).feel;
       const rdT =
+        (fd_ === 1
+          ? "You feel weak today: every lift is about 5% lighter, and this session won't count for next time. "
+          : fd_ === 3
+            ? "You feel strong today: the coach goes up where your last session allows it. "
+            : "") +
         (rd.lv === 0
-          ? `Recovery is low: ${rd.why.join(", ")}. The coach holds weights today and keeps 1 rep in reserve.`
+          ? `Recovery is low: ${rd.why.join(", ")}. ${fd_ ? "" : "The coach holds weights today and keeps 1 rep in reserve."}`
           : rd.lv === 1
             ? `Recovery is OK but not great: ${rd.why.join(", ")}.`
             : rd.h0 != null
@@ -10928,8 +11399,8 @@ service cloud.firestore {
         (expWeeks().includes(mondayOf(t)) ? " Exam week: the coach holds weights." : "");
       const list = plans
         .map(([s, p]) => {
-          const a = CZ_ch(t, s.k);
-          const o = p.opts.find((x) => x.id === (a || p.rec));
+          const a = CZ_opt(t, s);
+          const o = a || p.opts.find((x) => x.id === p.rec);
           return `<li><span>${escH(s.ex.n.split(" (")[0])}</span><b class="num">${o ? o.sub : p.tag === "New" ? "Find weight" : "–"}</b><i class="${a ? "on" : ""}">${a ? "Applied" : p.tag}</i></li>`;
         })
         .join("");
@@ -10938,10 +11409,11 @@ service cloud.firestore {
           ? `<div class="cz-btns"><span class="cz-done"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Plan applied</span><button class="linkb" data-act="czall" data-v="clear">Undo</button></div>`
           : `<div class="cz-btns"><button class="btn sm cz-apply" data-act="czall">Apply all ${ch.length} suggestions</button>${applied.length ? `<button class="linkb" data-act="czall" data-v="clear">Clear</button>` : ""}</div><p class="cz-note">Or choose per exercise: open it and pick one of the coach's options.</p>`
         : "";
-      h += `<section class="cz-plan" style="--k:var(--good)"><div class="cz-ph"><span class="cz-tag"><svg class="i" viewBox="0 0 24 24">${CZ_IC.plan}</svg>Coach</span><small>${ph.w >= 1 ? "Week " + ph.w + " · " : ""}${ph.label.split(" · ")[0]}</small></div><h3>Today's plan</h3><p class="cz-sum num">${parts}</p><p class="cz-rd">${rdT}</p><ul class="cz-list">${list}</ul>${btn}<details class="cz-d"><summary>How the coach decides</summary><div class="cz-b"><p><b>Why</b>Each lift is planned from your own logs: the last session's sets, your estimated max (weight × reps, Epley formula) and its trend over 8 weeks, plus last night's sleep, your energy ratings and the training phase.</p><p><b>How</b>Double progression. When every set reaches the top of the rep range, add the smallest weight step. Otherwise keep the weight and add a rep. Under the range, or after a long break, ease off. Bad sleep or sickness means hold, never push. Plateaus go to the plateau doctor.</p><p><b>Goal</b>Steady progressive overload close to failure (1–2 reps in reserve), the most reliable way to build muscle, without the fatigue that causes stalls and injuries.</p></div></details></section>`;
+      h += `<section class="cz-plan" style="--k:var(--good)"><div class="cz-ph"><span class="cz-tag"><svg class="i" viewBox="0 0 24 24">${CZ_IC.plan}</svg>Coach</span><small>${ph.w >= 1 ? "Week " + ph.w + " · " : ""}${ph.label.split(" · ")[0]}</small></div><h3>Today's plan</h3><p class="cz-sum num">${parts}</p><p class="cz-rd">${rdT}</p><ul class="cz-list">${list}</ul>${btn}<details class="cz-d"><summary>How the coach decides</summary><div class="cz-b"><p><b>Why</b>Each lift is planned from your own logs: the last session's sets, your estimated max (weight × reps, Epley formula) and its trend over 8 weeks, plus last night's sleep, how you feel and the training phase. Weak sessions are left out: only normal and strong ones set your next targets.</p><p><b>How</b>Double progression. When every set reaches the top of the rep range, add the smallest weight step. Otherwise keep the weight and add a rep. Under the range, or after a long break, ease off. Weak today: about 5% lighter. Strong: a step up. Bad sleep or sickness means hold, unless you say you feel fine. Plateaus go to the plateau doctor.</p><p><b>Goal</b>Steady progressive overload close to failure (1–2 reps in reserve), the most reliable way to build muscle, without the fatigue that causes stalls and injuries.</p></div></details></section>`;
     }
     // last session
     const ld = CZ_lastSess(t);
+    const skd = ld && (feelDays(addD(t, -1), 40).find((x) => x.d > ld && x.f === 1 && wkOf(x.d).name === day.name) || {}).d;
     if (ld && !day.light) {
       const S = CZ_sessStats(ld);
       const bst = S.lifts.filter((x) => x.d1 != null).sort((a, b) => b.d1 - a.d1);
@@ -10957,7 +11429,7 @@ service cloud.firestore {
         .join("");
       const up = bst.filter((x) => x.d1 > 0.5).length;
       const dn = bst.filter((x) => x.d1 < -0.5).length;
-      h += `<section class="cz-last"><div class="cz-ph"><span class="cz-tag"><svg class="i" viewBox="0 0 24 24">${CZ_IC.last}</svg>Last ${escH(day.name)}</span><small>${fShort(ld)}</small></div><div class="cz-ks">${chip("Sets", S.sets + (S.tot ? " / " + S.tot : ""))}${chip("Volume", S.vol ? (S.vol >= 1e4 ? (S.vol / 1e3).toFixed(1) + " t" : Math.round(S.vol) + " kg") : "–")}${chip("Time", S.dur ? fMin(S.dur) : "–")}${chip("Records", S.prs)}</div><ul class="cz-list cz-ll">${rows}</ul><p class="cz-note">${up || dn ? `${up} lift${up === 1 ? "" : "s"} up, ${dn} down vs the session before (estimated max).` : "Estimated max per lift vs the session before."}${S.rate && S.rate.e ? ` Energy ${S.rate.e}/5${S.rate.p ? ", pump " + S.rate.p + "/5" : ""}.` : ""}</p></section>`;
+      h += `<section class="cz-last"><div class="cz-ph"><span class="cz-tag"><svg class="i" viewBox="0 0 24 24">${CZ_IC.last}</svg>Last ${escH(day.name)}</span><small>${fShort(ld)}</small></div><div class="cz-ks">${chip("Sets", S.sets + (S.tot ? " / " + S.tot : ""))}${chip("Volume", S.vol ? (S.vol >= 1e4 ? (S.vol / 1e3).toFixed(1) + " t" : Math.round(S.vol) + " kg") : "–")}${chip("Time", S.dur ? fMin(S.dur) : "–")}${chip("Records", S.prs)}</div><ul class="cz-list cz-ll">${rows}</ul><p class="cz-note">${up || dn ? `${up} lift${up === 1 ? "" : "s"} up, ${dn} down vs the session before (estimated max).` : "Estimated max per lift vs the session before."}${S.rate && S.rate.e ? ` Energy ${S.rate.e}/5${S.rate.p ? ", pump " + S.rate.p + "/5" : ""}.` : ""}${S.weak.length ? ` Left out because you felt weak: ${escH(S.weak.join(", "))}.` : ""}${skd ? ` <span class="fe-w">${fDM(skd)} was a weak day, so it's skipped.</span>` : ""}</p></section>`;
     }
     // insights
     if (rd.h0 != null || rd.avg != null || rd.eAvg != null) {
@@ -10995,7 +11467,7 @@ service cloud.firestore {
           worst.dn -
           (wk.td[worst.m] ? wk.td[worst.m].reduce((a, s) => a + setsFor(t, s.ex, s.k), 0) : 0),
       );
-      const fix = !done && gapS >= 3 && wk.td[worst.m] ? wk.td[worst.m].find((s) => xsets(t, s.k) < 3) : null;
+      const fix = !done && gapS >= 3 && (dayDoc(t) || {}).feel !== 1 && wk.td[worst.m] ? wk.td[worst.m].find((s) => xsets(t, s.k) < 3) : null;
       const bars = beh
         .sort((a, b) => b.pl - a.pl)
         .slice(0, 8)
@@ -11334,7 +11806,7 @@ service cloud.firestore {
     e.classList.add("full");
     e.style.setProperty("--c", TYPES[wkOf(S.sel).type] || "var(--pull)");
     e.innerHTML = `<div class="grab" style="margin-top:8px"></div><div class="sheet-h swp-sh"><span class="lbl">Instead of ${escH(SWP_sn(st.an || ""))}</span><button class="linkb" data-act="close">Cancel</button></div>
-<h2 class="g-title">Choose an exercise</h2><p class="g-lead">Tap one, then pick Just today or Every time.</p>
+<h2 class="g-title">Choose an exercise</h2><p class="g-lead">${focusOn() ? "Tap one to do it today instead." : "Tap one, then pick Just today or Every time."}</p>
 <div class="pl-s"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><input class="in" data-swq type="search" value="${escH(st.q || "")}" placeholder="Search ${cnt} exercises" aria-label="Search exercises" autocomplete="off" enterkeyhint="search"></div>
 <div class="pl-ch" id="swp-ch">${SWP_chips(st)}</div>
 <div class="pl-l" id="swp-l">${SWP_rows(st)}</div>`;
@@ -11442,6 +11914,12 @@ service cloud.firestore {
       const p = S.swpSt || (S.swpSt = {});
       p.sel = e.dataset.v;
       p.q = "";
+      if (focusOn()) {
+        closeSheet();
+        S.fxK = null;
+        SWP_set({ dataset: { v: n, m: "day" } });
+        return true;
+      }
       if ($("#sheet").classList.contains("show")) {
         closeSheet();
       }
@@ -12176,6 +12654,11 @@ service cloud.firestore {
   }
 
   function vToday() {
+    if (focusOn()) {
+      setHeader("Today", fShort(S.sel));
+      return vFocus();
+    }
+    S.fxM = null;
     const d = S.sel;
     const wk = wkOf(d);
     const ph = phase(d);
@@ -12226,6 +12709,7 @@ service cloud.firestore {
       return h + restBody(d);
     }
     h +=
+      feelCard(d) +
       sickDayCard(d) +
       injCard(d) +
       (sickOn(d) && !isDone(d)
@@ -12269,6 +12753,401 @@ service cloud.firestore {
     }
     return h;
   }
+  /* ================= focus mode =================
+     Today with only what you need to lift: before (names + how you feel), one set at a time with big numbers, the rest
+     timer with one question, and the end. It draws the same workout as the normal screen (same log, timer, coach), so
+     you can switch at any moment. Settings: ui.focus. It covers today's workout; other days keep the normal screen. */
+  const FX_IC = {
+    focus:
+      '<svg class="i" viewBox="0 0 24 24"><path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"/><circle cx="12" cy="12" r="2.6"/></svg>',
+    minus: '<svg class="i" viewBox="0 0 24 24"><path d="M6 12h12"/></svg>',
+    plus: '<svg class="i" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg>',
+  };
+
+  const focusOn = () => !!SET().ui.focus && S.tab === "today" && !S.edit && S.sel === wkDay();
+
+  // which of the four screens to draw
+  function fxMode(d) {
+    if (wkOf(d).rest || !plan(d).length) return "off";
+    if (isDone(d)) return S.fxEnd === d ? "end" : "before";
+    if (!liveNow(d)) return "before";
+    return (T && T.hx && T.hx.d === d) || S.fxR ? "rest" : "set";
+  }
+
+  const fxOpen = (d, it) => !it.skip && okSetsOf(dayDoc(d), it.k).length < setsFor(d, it.ex, it.k);
+
+  // the exercise to do now: the one you tapped, else the first open one (or its superset partner when it's behind)
+  function fxNext(d) {
+    const p = plan(d);
+    const pick = S.fxK && p.find((it) => it.k === S.fxK && fxOpen(d, it));
+    // a name you just tapped wins until its next set
+    if (pick && S.fxTap) return pick;
+    const cur = pick || p.find((it) => fxOpen(d, it)) || null;
+    if (!cur || !cur.ex.ss) return cur;
+    const mate = p.find((x) => x.i === cur.ex.ss - 1 && !x.skip);
+    const n = (it) => okSetsOf(dayDoc(d), it.k).length;
+    return mate && ssOnX(cur.ex, mate.ex) && fxOpen(d, mate) && n(mate) < n(cur) ? mate : cur;
+  }
+
+  const fxName = (it) => escH(it.ex.n.split(" (")[0]);
+
+  function fxHead(d, live) {
+    const c = counts(d);
+    const left = live
+      ? `<div class="fx-clk"><b class="num" id="fx-clock">${fmtDur(sessionMs(dayDoc(d)) || 0)}</b><span id="fx-n">${c.ok} of ${c.tot} sets</span></div>`
+      : `<div class="fx-clk"><b>${fShort(d)}</b></div>`;
+    const more =
+      live && !isDone(d)
+        ? `<button class="fx-b" data-act="fxmenu" aria-label="More: undo, swap, skip, finish">${IC_MORE}</button>`
+        : "";
+    return `<header class="fx-h">${left}<div class="fx-hb">${more}<button class="fx-b on" data-act="focus" aria-pressed="true" aria-label="Turn focus mode off">${FX_IC.focus}</button></div></header>${live ? `<div class="fx-bar"><i style="width:${c.tot ? ((c.ok / c.tot) * 100).toFixed(1) : 0}%"></i></div>` : ""}`;
+  }
+
+  function fxNames(d, cur) {
+    const p = plan(d).filter((it) => !it.skip);
+    const doc = dayDoc(d);
+    const rows = p.map((it) => {
+      const done = !fxOpen(d, it);
+      const f = done ? feelEx(doc, it.k) : 0;
+      const on = cur && it.k === cur.k;
+      const tag = f === 1 || f === 3 ? `<em class="${f === 1 ? "fe-w" : "fe-s"}">${FEEL[f]}</em>` : "";
+      return `<li><button class="${on ? "on" : ""}${done ? " done" : ""}" data-act="fxpick" data-v="${it.k}"${on ? ' aria-current="true"' : ""}${done ? " disabled" : ""}><i>${done ? IC.check : ""}</i><span>${fxName(it)}</span>${tag}</button></li>`;
+    });
+    return `<ul class="fx-names" style="--n:${rows.length}">${rows.join("")}</ul>`;
+  }
+
+  const fxStar = () =>
+    `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${(COACH_IC && COACH_IC.star) || ""}</svg>`;
+
+  function fxBefore(d) {
+    const wk = wkOf(d);
+    const done = isDone(d);
+    const coach = SET().coach !== "off" && !wk.light;
+    const c = counts(d);
+    const m = sessionMin(dayDoc(d));
+    const foot = done
+      ? `<div class="fx-say"><span>${c.ok} sets${m != null ? ` in ${m} min` : ""}</span></div>${coach ? feelEnd(d) : ""}<div class="fx-two"><button class="fx-g" data-act="fxsum">Summary</button><button class="fx-g" data-act="fin">Reopen</button></div>`
+      : `${coach ? feelEasy(d) : ""}${
+          coach
+            ? `<p class="fx-q">How do you feel today?</p><div class="feel-b">${feelBtns("feelday", "", (dayDoc(d) || {}).feel || 0)}</div><div class="fx-say">${fxStar()}<span>${feelLine(d)}</span></div>`
+            : ""
+        }<button class="fx-go start" data-act="stwstart">${SW_PLAY}Start workout</button>`;
+    return `${fxHead(d, false)}<h1 class="fx-t">${escH(wk.name)}</h1>${fxNames(d, done ? null : fxNext(d))}<div class="fx-foot">${foot}</div>`;
+  }
+
+  // one big number with − and +: it's a normal input, so you can also tap it and type
+  function fxStat(d, it, j, f, goal, st) {
+    const ex = it.ex;
+    const w = f === "w";
+    const val = st[f] != null ? kg(st[f]) : "";
+    const ph = num(goal[f]) != null ? kg(num(goal[f])) : w ? "–" : goal[f].replace("+", "");
+    const was = goal.ls ? goal.ls[f] : null;
+    const unit = w ? (ex.bw ? "kg added" : "kg") : "reps" + (ex.per ? " " + ex.per : "");
+    const name = w ? "weight" : "reps";
+    return `<div class="fx-st"><button class="fx-r" data-act="fxstep" data-n="${f}" data-v="-1" aria-label="Less ${name}">${FX_IC.minus}</button>
+      <div class="fx-c"><label class="fx-num"><input data-f="${f}" inputmode="${w ? "decimal" : "numeric"}" placeholder="${ph}" value="${val}"${was != null ? ` data-was="${was}"` : ""} aria-label="Set ${j + 1} ${name}" autocomplete="off"><i class="fx-bd" hidden></i></label><span>${unit}</span><small>${was != null ? `last time <b class="num">${ex.bw && w && !was ? "0" : kg(was)}</b>` : "&nbsp;"}</small></div>
+      <button class="fx-r" data-act="fxstep" data-n="${f}" data-v="1" aria-label="More ${name}">${FX_IC.plus}</button></div>`;
+  }
+
+  // one quiet line under the name: how the day is going, or what the coach left out
+  function fxLine(d, it) {
+    const doc = dayDoc(d);
+    const ex = it.ex;
+    if (SET().coach !== "off" && !wkOf(d).light) {
+      const f = feelNow(d, it.k);
+      if (f === 1) return `<b class="fe-w">Weak day</b> · won't count for next time`;
+      if (f === 3) return `<b class="fe-s">Strong day</b> · time to push`;
+    }
+    if (doc && doc.plw && doc.plw[it.k] != null) return "Reset day: lighter, then build back up";
+    if (ex.injL) return `Go light for your ${escH(String(ex.injL).toLowerCase())}, stop if it hurts`;
+    const sk = ex.chk ? null : feelSkipped(ex.id, d);
+    if (sk) return `<b class="fe-w">${fDM(sk)}</b> was a weak day, so it's skipped`;
+    const nt = notes()[ex.id];
+    if (nt) return escH(nt);
+    if (!ex.chk && !lastBefore(ex.id, d)) return `First time: find a weight for ${escH(ex.r)} reps`;
+    return "";
+  }
+
+  function fxSet(d) {
+    const it = fxNext(d);
+    if (!it) {
+      return `${fxHead(d, true)}<div class="fx-mid"><h1 class="fx-t">All sets done</h1></div><button class="fx-go" data-act="fin">${IC.check}Finish workout</button>`;
+    }
+    const ex = it.ex;
+    const k = it.k;
+    const n = setsFor(d, ex, k);
+    const arr = ((dayDoc(d) || {}).ex || {})[k] || [];
+    let j = 0;
+    while (arr[j] && arr[j].ok) j++;
+    const st = arr[j] || {};
+    const segs = Array.from({ length: n }, (_, i) => `<i class="${arr[i] && arr[i].ok ? "on" : i === j ? "nx" : ""}"></i>`);
+    const line = fxLine(d, it);
+    const top = `<div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1><div class="fx-seg" role="img" aria-label="Set ${j + 1} of ${n}">${segs.join("")}</div><p>${line}</p></div>`;
+    let mid;
+    let btn = `<button class="fx-go chk" data-act="chk">${IC.check}Done</button>`;
+    if (holdOf(ex)) {
+      mid = `<div class="ex fx-hold" data-card="${k}"><div class="sets">${holdRow(d, ex, k, j, st, holdTarget(d, ex), 0, n)}</div></div>`;
+      btn = "";
+    } else if (ex.chk) {
+      mid = `<div class="fx-c only"><b class="fx-num">${escH(ex.r)}</b><span>${escH(ex.per || "reps")}</span></div>`;
+    } else {
+      const g = setGoal(d, it, j);
+      let drop = "";
+      if (dropOn(d, ex, k)) {
+        const q = dropGoal(d, it, j, st.w);
+        drop = `<div class="fx-drop"><span>then drop to</span><input data-f="dw" inputmode="decimal" placeholder="${q.w != null ? kg(q.w) : "kg"}" value="${st.dw != null ? kg(st.dw) : ""}" aria-label="Drop weight in kg"><span>kg ×</span><input data-f="dr" inputmode="numeric" placeholder="${q.r != null ? q.r : "max"}" value="${st.dr != null ? st.dr : ""}" aria-label="Drop reps"></div>`;
+      }
+      mid = `<div class="fx-sts">${fxStat(d, it, j, "w", g, st)}${fxStat(d, it, j, "r", g, st)}${drop}</div>`;
+    }
+    return `${fxHead(d, true)}<div class="fxs fx-mid" data-ex="${k}" data-i="${j}"><i class="sn" hidden></i>${top}${mid}${btn}</div>`;
+  }
+
+  // what's next, for the corner of the rest panel
+  function fxThen(d, it) {
+    if (!it) return "Last one";
+    const j = okSetsOf(dayDoc(d), it.k).length;
+    if (!j) return `Then: ${fxName(it)}`;
+    if (it.ex.chk) return `Set ${j + 1}: ${escH(it.ex.r)}`;
+    const g = setGoal(d, it, j);
+    const w = num(g.w);
+    return `Set ${j + 1}: <span class="num">${w ? `${it.ex.bw ? "+" : ""}${kg(w)} kg × ` : ""}${g.r.replace("+", "")}</span>`;
+  }
+
+  function fxRest(d) {
+    const it = fxNext(d);
+    const l = (T && T.hx && T.hx.s) || (S.lastTick && S.lastTick.d === d ? [S.lastTick.k, S.lastTick.i] : null);
+    const fixed = T && T.hx && T.hx.fixed;
+    const A = l && !fixed && SET().coach !== "off" && !wkOf(d).light ? feelAsk(d, l[0], l[1]) : null;
+    const R = fxRestTxt();
+    return `${fxHead(d, true)}${fxNames(d, it)}<section class="fx-panel"><div class="fx-ph"><b id="fx-rl">${R.l}</b><span>${fixed ? `Now: ${it ? fxName(it) : ""}` : fxThen(d, it)}</span></div>
+      <div class="fx-time num" id="fx-time">${R.t}</div>
+      ${A ? `<div class="fx-ask"><p class="fx-q">${escH(A.q)}</p><div class="feel-b">${feelBtns("feelset", l[0] + "|" + l[1], A.v)}</div></div>` : ""}
+      <div class="fx-two"><button class="fx-g" data-act="t15" id="fx-15"${T && !T.over ? "" : " disabled"}>+15 s</button><button class="fx-g" data-act="fxskip" id="fx-skip">${R.b}</button></div></section>`;
+  }
+
+  function fxRestTxt() {
+    if (!T) {
+      const s = S.fxR ? Math.max(0, Math.floor((Date.now() - S.fxR) / 1e3)) : 0;
+      return { l: "Rest", t: `${Math.floor(s / 60)}:${pad(s % 60)}`, b: "Go" };
+    }
+    const s = Math.ceil(Math.max(0, T.end - Date.now()) / 1e3);
+    const fixed = T.hx && T.hx.fixed;
+    return {
+      l: fixed ? "Switch" : T.over ? "Extra rest" : "Rest",
+      t: T.over && !fixed ? extraTxt() : `${Math.floor(s / 60)}:${pad(s % 60)}`,
+      b: T.over || fixed ? "Go" : "Skip",
+    };
+  }
+
+  function fxEndView(d) {
+    const c = counts(d);
+    const m = sessionMin(dayDoc(d));
+    const wk = wkOf(d);
+    const ask =
+      SET().coach === "off" || wk.light
+        ? ""
+        : `<div><p class="fx-q">How did you feel in the end?</p>${feelEnd(d)}</div>`;
+    return `${fxHead(d, true)}<div class="fx-mid"><div class="fx-done"><b>Done</b><span>${escH(wk.name)}, ${c.ok} sets${m != null ? ` in ${m} min` : ""}</span></div>${ask}<button class="fx-go start" data-act="fxsave">Save</button></div>`;
+  }
+
+  function vFocus() {
+    const d = S.sel;
+    const mode = fxMode(d);
+    const wk = wkOf(d);
+    S.liveK = d + "|" + liveNow(d);
+    const was = S.fxM;
+    S.fxM = mode;
+    if (mode !== "rest") S.fxR = null;
+    const body =
+      mode === "off"
+        ? `${fxHead(d, false)}<h1 class="fx-t">${wk.rest ? "Rest day" : escH(wk.name)}</h1><p class="fx-off">${wk.rest ? escH(bannerMeta(d)) : "No exercises yet. Turn focus mode off to add some."}</p>`
+        : { before: fxBefore, set: fxSet, rest: fxRest, end: fxEndView }[mode](d);
+    return `<section class="fxv m-${mode}${was && was !== mode ? " fx-new" : ""}" style="--c:${wk.rest ? "var(--core)" : TYPES[wk.type]}">${body}</section>`;
+  }
+
+  function fxDraw() {
+    render(false);
+  }
+  // after something that may have changed the screen to show (the rest ended, the workout finished…)
+  function fxSync() {
+    if (focusOn() && S.fxM !== fxMode(S.sel)) fxDraw();
+  }
+
+  // the page around it: no top bar, no tab bar while you lift
+  function fxPage() {
+    const on = focusOn();
+    const H = document.documentElement.classList;
+    H.toggle("fx", on);
+    H.toggle("fx-live", on && ["set", "rest", "end"].includes(S.fxM));
+    const b = $("#fxbtn");
+    if (b) b.hidden = !(S.tab === "today" && S.sel === wkDay());
+    if (on) view.querySelectorAll(".fx-num input").forEach(fxPaint);
+  }
+
+  // the size of a big number, and the little badge that says how far it is from last time
+  function fxPaint(inp) {
+    const txt = inp.value || inp.placeholder;
+    const row = inp.closest(".fxs");
+    inp.style.width = `${Math.max(1, txt.replace(/[.,]/g, "").length) + (/[.,]/.test(txt) ? 0.55 : 0) + 0.25}ch`;
+    const lab = inp.closest(".fx-num");
+    lab.classList.toggle("long", txt.length > 3);
+    const bd = lab.querySelector(".fx-bd");
+    const w = row.querySelector('[data-f="w"]');
+    const v = num(txt),
+      was = num(inp.dataset.was);
+    // reps are only comparable at the same weight
+    const same = inp === w || num(w.value || w.placeholder) === num(w.dataset.was);
+    const df = v != null && was != null && same ? v - was : 0;
+    bd.hidden = Math.abs(df) < 0.01;
+    bd.textContent = (df > 0 ? "+" : "−") + kg(Math.abs(df));
+    bd.className = "fx-bd num" + (df < 0 ? " dn" : "");
+  }
+  view.addEventListener("input", (e) => {
+    if (e.target.closest(".fx-num")) {
+      e.target
+        .closest(".fxs")
+        .querySelectorAll(".fx-num input")
+        .forEach(fxPaint);
+    }
+  });
+
+  // the clock and the rest time, without redrawing the page
+  function fxTick() {
+    const c = $("#fx-clock");
+    if (c) c.textContent = fmtDur(sessionMs(dayDoc(S.sel)) || 0);
+    const t = $("#fx-time");
+    if (!t) return;
+    const R = fxRestTxt();
+    if (t.textContent !== R.t) t.textContent = R.t;
+    $("#fx-rl").textContent = R.l;
+    $("#fx-skip").textContent = R.b;
+    $("#fx-15").disabled = !T || T.over;
+    t.closest(".fx-panel").classList.toggle("over", !!(T && T.over));
+  }
+
+  function fxToggle() {
+    const on = !SET().ui.focus;
+    setPath("ui.focus", on);
+    S.fxK = null;
+    S.fxM = null;
+    if (on) {
+      S.sel = wkDay();
+      S.edit = false;
+    }
+    scrollTo(0, 0);
+    render(!on);
+    scrollTo(0, 0);
+    syncStw();
+  }
+
+  function fxMenu() {
+    const d = S.sel;
+    const it = fxNext(d);
+    const doc = dayDoc(d);
+    const e = $("#sheet");
+    const B = (m, t) => `<button class="fx-g" data-act="fxm" data-v="${m}">${t}</button>`;
+    let wu = "";
+    if (it && !okSetsOf(doc, it.k).length) {
+      const first = plan(d).find((x) => !x.skip && !x.ex.chk);
+      const w = wuText(d, it, false);
+      if (w) wu = `<p class="fx-wu"><b>Warm up${first === it ? " first" : ""}</b>${w.sets || w.tip}</p>`;
+    }
+    const any = Object.keys((doc && doc.ex) || {}).some((k) => okSetsOf(doc, k).length);
+    const st = stwState(doc);
+    e.classList.remove("full");
+    e.style.setProperty("--c", TYPES[wkOf(d).type]);
+    e.innerHTML = `<div class="grab"></div><div class="fx-menu">${it ? `<h2 class="sec-t">${fxName(it)}</h2>${wu}` : ""}<div class="fx-mg">${it ? B("demo", "How to do it") + B("swap", "Swap") + B("later", "Do it later") + B("skip", "Skip it") : ""}${any ? B("undo", "Undo last set") : ""}${it ? B("xset", "Add a set") : ""}${B(st === "run" ? "pause" : "go", st === "run" ? "Pause" : "Resume")}${B("fin", "Finish workout")}</div><button class="linkb" data-act="close">Close</button></div>`;
+    showSheet();
+  }
+
+  // untick the last set you did, with its numbers still there to correct
+  function fxUndo() {
+    const d = S.sel;
+    const doc = ensureDay(d);
+    let l = S.lastTick && S.lastTick.d === d ? [S.lastTick.k, S.lastTick.i] : T && T.hx && T.hx.s;
+    if (!l) {
+      const it = plan(d)
+        .filter((x) => okSetsOf(doc, x.k).length)
+        .pop();
+      l = it && [it.k, okSetsOf(doc, it.k).length - 1];
+    }
+    const q = l && (doc.ex[l[0]] || [])[l[1]];
+    if (!q) return;
+    q.ok = false;
+    for (const f of ["pr", "dk", "h", "ha", "t", "t2"]) delete q[f];
+    S.lastTick = null;
+    S.fxR = null;
+    S.fxK = l[0];
+    feelFresh(d);
+    endTimer();
+    touch("d" + d);
+    fxDraw();
+    toast("Set undone. Change it, then tap Done");
+  }
+
+  function fxAct(a, b) {
+    const d = S.sel;
+    if (a === "fxmenu") return fxMenu();
+    if (a === "fxpick") {
+      S.fxK = b.dataset.v;
+      S.fxTap = true;
+      return fxDraw();
+    }
+    if (a === "fxskip") {
+      S.fxR = null;
+      endTimer();
+      return fxDraw();
+    }
+    if (a === "fxsave") {
+      S.fxEnd = null;
+      toast(feelDay(dayDoc(d)) === 1 ? "Saved. Rest well" : "Saved");
+      return fxDraw();
+    }
+    if (a === "fxsum") return summary(d);
+    if (a === "fxstep") {
+      const inp = b.closest(".fxs").querySelector(`input[data-f="${b.dataset.n}"]`);
+      const it = fxNext(d);
+      const cur = num(inp.value || inp.placeholder) ?? 0;
+      const w = b.dataset.n === "w";
+      const v = Math.max(w ? 0 : 1, cur + +b.dataset.v * (w ? CZ_step(it.ex) : 1));
+      inp.value = kg(v);
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    if (a !== "fxm") return;
+    const m = b.dataset.v;
+    const it = fxNext(d);
+    if (m === "demo") return openDemo(wkKey(d), it.i);
+    if (m === "swap") {
+      S.swapEdit = d + ":" + it.i;
+      S.swpSt = null;
+      const base = wkOf(d).ex[it.i];
+      SWP_prep(d, base, it.ex);
+      return SWP_sheet();
+    }
+    closeSheet();
+    S.fxK = null;
+    if (m === "undo") return fxUndo();
+    if (m === "later") return doLater(it.i);
+    if (m === "skip") {
+      endTimer();
+      return setSkip(it.i, true);
+    }
+    if (m === "xset") {
+      const doc = ensureDay(d);
+      doc.xs = { ...(doc.xs || {}), [it.k]: ((doc.xs || {})[it.k] || 0) + 1 };
+      S.fxK = it.k;
+      touch("d" + d);
+      fxDraw();
+      return toast("One more set added");
+    }
+    if (m === "pause" || m === "go") {
+      stwAct(m === "pause" ? "stwpause" : "stwgo");
+      return toast(m === "pause" ? "Paused. Your next set starts it again" : "Clock running");
+    }
+    if (m === "fin") return toggleFinish();
+  }
+
   /* session rating: energy + pump from 1 to 5 and a short note, on finished lifting days */
   const escH = (v) =>
     String(v == null ? "" : v).replace(
@@ -12286,7 +13165,11 @@ service cloud.firestore {
   const rateWord = (k, v) => (v ? RATE[k][1][v - 1] : "Tap 1 to 5");
   function rateRows(d) {
     const r = rateOf(d);
-    return ["e", "p"]
+    const f =
+      SET().coach === "off"
+        ? ""
+        : `<div class="rate-f"><b>How did you feel in the end?</b>${feelEnd(d)}</div>`;
+    return f + ["e", "p"]
       .map(
         (
           k,
@@ -12770,7 +13653,7 @@ service cloud.firestore {
     ];
     let best = null;
     for (const e of exs)
-      for (const h of exHistory(e.id)) {
+      for (const h of exHistAll(e.id)) {
         const sc = e.bw ? h.br : h.e1;
         if (sc > 0 && (!best || sc > best.sc)) best = { sc, e, h };
       }
@@ -13055,8 +13938,9 @@ service cloud.firestore {
     const doc = dayDoc(d),
       p = plan(d).filter((it) => !it.skip && !it.ex.chk),
       C = [],
-      easy = ["deload", "re", "pre"].includes(phase(d).key);
-    // easy weeks (re-entry, deload): no "more weight / more reps / extra set" quests, a recovery quest instead
+      easy =
+        ["deload", "re", "pre"].includes(phase(d).key) || !!(doc && doc.feel === 1 && !doc.qd && d === t);
+    // easy weeks (re-entry, deload) and weak days: no "more weight / more reps / extra set" quests, a recovery quest instead
     if (easy) {
       if (TABS.includes("food"))
         C.push({
@@ -13608,7 +14492,7 @@ service cloud.firestore {
     let pv = null;
     for (const x of workoutTimes()) {
       if (x.d >= d) break;
-      if (x.key === k && wtCat(x.d) === c) pv = x;
+      if (x.key === k && wtCat(x.d) === c && feelDay(dayDoc(x.d)) !== 1) pv = x;
     }
     return pv;
   }
@@ -13680,6 +14564,7 @@ service cloud.firestore {
   function patchTmr() {
     if (S.tab !== "today") return;
     liveCheck();
+    if (focusOn()) return fxTick();
     const el = $("#tmr");
     if (!el) return;
     const d = S.sel;
@@ -13803,6 +14688,10 @@ service cloud.firestore {
         setTimeout(
           () => {
             if (S.tab === "today") {
+              if (focusOn()) {
+                fxSync();
+                return;
+              }
               flipList();
             }
           },
@@ -13979,9 +14868,30 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-26a";
+  const APP_VER = "2026-12-26b";
 
   const NEWS = [
+    {
+      v: "2026-12-26b",
+      d: "26 Dec",
+      items: [
+        [
+          "var(--pull)",
+          "Focus mode",
+          "Tap the frame button at the top of Today: only the exercise, two big numbers and the rest timer. Tap a number to type it. Tap the button again for the full screen, even in the middle of a workout.",
+        ],
+        [
+          "var(--good)",
+          "Weak, Normal, Strong",
+          "This replaces Easy, Good, Hard, Max. Say how you feel before you start and after your sets, and the coach changes your targets right away: lighter when you're weak, a step up when you're strong.",
+        ],
+        [
+          "var(--warn)",
+          "Weak days don't count",
+          "A weak session or exercise stays in your log, but your next targets, your stats and your trend start from your last normal or strong one. Records, points and your streak still count.",
+        ],
+      ],
+    },
     {
       v: "2026-12-26a",
       d: "26 Dec",
@@ -15386,6 +16296,8 @@ service cloud.firestore {
     const last = lastBefore(it.ex.id, d);
     if (it.ex.injL) return lightW(it.ex, last);
     if (last && last.top.w > 0 && reFrom(it.ex, d, last)) return reW(it.ex, last.top.w);
+    const o = CZ_opt(d, it);
+    if (o && o.id === "weak" && o.ws[0] > 0) return Math.max(...o.ws);
     return last && last.top.w > 0 ? last.top.w : null;
   }
   // re-entry weeks: the last session is from before the program started → start at about 70% of it
@@ -15405,7 +16317,7 @@ service cloud.firestore {
   function bestBefore(ex, d) {
     return memo("best|" + ex.id + "|" + d, () => {
       let b = 0;
-      for (const h of exHistory(ex.id))
+      for (const h of exHistAll(ex.id))
         if (h.date < d) for (const q of h.sets) b = Math.max(b, score(ex, q.w, q.r));
       return b;
     });
@@ -15536,8 +16448,8 @@ service cloud.firestore {
       } else if (done) {
         sub = `${pr ? '<span class="rec">Record</span> \xB7 ' : ""}${top ? `${kg(top.w)} kg${top.r != null ? " \xD7 " + top.r : ""}` : "Done"}`;
       } else if (isC) {
-        const ls = last ? last.sets[ok] || last.sets[last.sets.length - 1] : null;
-        sub = `Next: ${ls && ls.w ? kg(ls.w) + " kg \xD7 " : ""}${unit}`;
+        const nw = last ? num(setGoal(d, it, ok).w) : null;
+        sub = `Next: ${nw ? kg(nw) + " kg \xD7 " : ""}${unit}`;
       } else {
         sub = `${n} \xD7 ${unit}${last && last.top && last.top.w ? ` \xB7 ${kg(last.top.w)} kg` : ""}`;
       }
@@ -15664,6 +16576,51 @@ service cloud.firestore {
     });
   }
 
+  // the weight and reps a set starts with, as shown in its boxes: {w, r, ls (the same set last time), first}
+  function setGoal(d, it, j) {
+    const ex = it.ex,
+      doc = dayDoc(d),
+      last = lastBefore(ex.id, d),
+      ls = last ? last.sets[j] || last.sets[last.sets.length - 1] : null,
+      pw = doc && doc.plw && doc.plw[it.k] != null ? doc.plw[it.k] : null,
+      lw = ex.injL ? lightW(ex, last) : null,
+      reOld = reFrom(ex, d, last);
+    return {
+      ls,
+      last,
+      w:
+        pw != null
+          ? kg(pw)
+          : ex.injL && ex.bw
+            ? "+0"
+            : lw != null
+              ? kg(lw)
+              : ls && reOld
+                ? kg(reW(ex, ls.w))
+                : ls
+                  ? kg(CZ_w(d, it, j, ls.w))
+                  : ex.bw
+                    ? "+0"
+                    : "kg",
+      r:
+        ls && !ex.plr && !reOld
+          ? String(CZ_r(d, it, j, ls.r))
+          : range(ex.r)
+            ? range(ex.r)[0] + "+"
+            : "reps",
+    };
+  }
+  // what the drop after a set starts with: {w, r}
+  function dropGoal(d, it, j, w) {
+    const ex = it.ex,
+      last = lastBefore(ex.id, d);
+    const q =
+      (last && last.sets.find((q, x) => x >= j && q.dw != null)) ||
+      (last && [...last.sets].reverse().find((q) => q.dw != null));
+    const same = q && w == null && !reFrom(ex, d, last) && feelNow(d, it.k) !== 1;
+    return { w: same ? q.dw : dropW(ex, w ?? num(setGoal(d, it, j).w)), r: q && q.dr != null ? q.dr : null };
+  }
+
   function exCard(d, wk, it, pos, doc, p, isCur) {
     const ex = it.ex;
     const k = it.k;
@@ -15705,49 +16662,26 @@ service cloud.firestore {
     const hTg = hx ? holdTarget(d, ex) : 0;
     for (let j = 0; j < n; j++) {
       const st = arr[j] || {};
-      const ls = last ? last.sets[j] || last.sets[last.sets.length - 1] : null;
       if (hx) {
-        rows += holdRow(d, ex, k, j, st, hTg, nx, n);
+        rows += holdRow(d, ex, k, j, st, hTg, nx, n) + feelRow(d, k, j);
       } else if (ex.chk) {
         rows += `<div class="set ${st.ok ? "ok" : ""} ${j >= n - nx ? "xset" : ""}" data-ex="${k}" data-i="${j}"><span class="sn">${j + 1}</span>
         <span class="chk-txt">${ex.r}${ex.per ? " " + ex.per : ""}</span>
-        <button class="chk" data-act="chk" aria-label="Set ${j + 1} done" aria-pressed="${!!st.ok}">${IC.check}</button></div>`;
+        <button class="chk" data-act="chk" aria-label="Set ${j + 1} done" aria-pressed="${!!st.ok}">${IC.check}</button></div>${feelRow(d, k, j)}`;
       } else {
-        const wp =
-          pw != null
-            ? kg(pw)
-            : ex.injL && ex.bw
-              ? "+0"
-              : lw != null
-                ? kg(lw)
-                : ls && reOld
-                  ? kg(reW(ex, ls.w))
-                  : ls
-                    ? kg(CZ_w(d, it, j, ls.w))
-                    : ex.bw
-                      ? "+0"
-                      : "kg";
-        const rp =
-          ls && !ex.plr && !reOld
-            ? String(CZ_r(d, it, j, ls.r))
-            : range(ex.r)
-              ? range(ex.r)[0] + "+"
-              : "reps";
+        const { w: wp, r: rp } = setGoal(d, it, j);
         const dl = dm
           ? (() => {
-              const lsd =
-                (last && last.sets.find((q, x) => x >= j && q.dw != null)) ||
-                (last && [...last.sets].reverse().find((q) => q.dw != null));
-              const dwp = st.w != null ? dropW(ex, st.w) : lsd && !reOld ? lsd.dw : dropW(ex, num(wp));
+              const g = dropGoal(d, it, j, st.w);
               return `<span class="dl" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M7 5v7a4 4 0 0 0 4 4h7"/><path d="M15 12.5l3.5 3.5-3.5 3.5"/></svg></span>
-        <input class="in din" id="dw-${d}-${k}-${j}" data-f="dw" inputmode="decimal" placeholder="${dwp != null ? kg(dwp) : "kg"}" value="${st.dw != null ? kg(st.dw) : ""}" aria-label="Set ${j + 1} drop weight in kg">
-        <input class="in din" id="dr-${d}-${k}-${j}" data-f="dr" inputmode="numeric" placeholder="${lsd && lsd.dr != null ? lsd.dr : "max"}" value="${st.dr != null ? st.dr : ""}" aria-label="Set ${j + 1} drop reps">`;
+        <input class="in din" id="dw-${d}-${k}-${j}" data-f="dw" inputmode="decimal" placeholder="${g.w != null ? kg(g.w) : "kg"}" value="${st.dw != null ? kg(st.dw) : ""}" aria-label="Set ${j + 1} drop weight in kg">
+        <input class="in din" id="dr-${d}-${k}-${j}" data-f="dr" inputmode="numeric" placeholder="${g.r != null ? g.r : "max"}" value="${st.dr != null ? st.dr : ""}" aria-label="Set ${j + 1} drop reps">`;
             })()
           : "";
         rows += `<div class="set ${dm ? "dset" : ""} ${st.ok ? "ok" : ""} ${st.pr ? "pr" : ""} ${j >= n - nx ? "xset" : ""}" data-ex="${k}" data-i="${j}"><span class="sn">${st.pr ? "PR" : j + 1}</span>
         <input class="in" id="w-${d}-${k}-${j}" data-f="w" inputmode="decimal" placeholder="${wp}" value="${st.w != null ? kg(st.w) : ""}" aria-label="Set ${j + 1} ${ex.bw ? "added weight" : "weight"} in kg">
         <input class="in" id="r-${d}-${k}-${j}" data-f="r" inputmode="numeric" placeholder="${rp}" value="${st.r != null ? st.r : ""}" aria-label="Set ${j + 1} reps">
-        <button class="chk" data-act="chk" aria-label="Set ${j + 1}${dm ? " and its drop" : ""} done" aria-pressed="${!!st.ok}">${IC.check}</button>${dl}</div>${CZ_efRow(d, it, j, st, arr)}`;
+        <button class="chk" data-act="chk" aria-label="Set ${j + 1}${dm ? " and its drop" : ""} done" aria-pressed="${!!st.ok}">${IC.check}</button>${dl}</div>${feelRow(d, k, j)}`;
       }
     }
     const lastX = nx ? arr[n - 1] : null;
@@ -15867,7 +16801,7 @@ service cloud.firestore {
     <header class="ex-h${ok === n && S.open.has(k) ? " tapfold" : ""}"${ok === n && S.open.has(k) ? ` data-act="fold" data-v="${k}" role="button" aria-label="Close ${ex.n}"` : ""}>${SET().ui.figs && FIGS[ex.id] ? "" : `<button class="ex-n" data-act="demo" data-w="${wkKey(d)}" data-v="${it.i}" aria-label="Show how to do ${ex.n}">${i + 1}</button>`}<button class="thumb" ${SET().ui.figs && FIGS[ex.id] ? "" : "hidden"} data-act="demo" data-w="${wkKey(d)}" data-v="${it.i}" aria-label="Show how to do ${ex.n}">${figSVG(ex.id)}<span class="ex-n">${i + 1}</span><span class="play"><svg viewBox="0 0 10 10"><path d="M2.5 1.5v7l6-3.5z"/></svg></span></button><div class="ex-t">${isCur ? '<div class="upnext">Up next</div>' : ""}<h3>${ex.n}</h3>
       <p class="ex-m">${n} \xD7 ${hx ? fmtS(hTg) : ex.r}${ex.per ? " " + ex.per : ""} \xB7 ${eff}${ex.rest ? " \xB7 rest " + ex.restL : ""}</p>${ss}${slotTag(ex)}</div>
       <span class="ex-c num" data-cnt="${k}">${ok}/${n}</span>${ok === n && S.open.has(k) ? '<span class="foldi" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M6 14.5l6-6 6 6"/></svg></span>' : ""}</header>
-    ${wuHTML}${CZ_ex(d, it)}${dsHint}
+    ${isCur && !ok ? feelPend(d, k) : ""}${wuHTML}${CZ_ex(d, it)}${dsHint}
     ${ex.chk ? "" : `<div class="sets"><div class="set-h"><span>Set</span><span style="text-align:center">${ex.bw ? "+kg" : "kg"}</span><span style="text-align:center">Reps</span><span></span></div>${rows}</div>`}
     ${ex.chk ? `<div class="sets">${rows}</div>` : ""}
     ${extra}
@@ -15965,6 +16899,10 @@ service cloud.firestore {
   }
 
   function refreshToday() {
+    if (focusOn()) {
+      fxDraw();
+      return;
+    }
     if (liveCheck()) {
       return;
     }
@@ -16380,14 +17318,14 @@ service cloud.firestore {
     for (const k of TK)
       for (const ex of PROGRAM[k].ex) {
         const a = altOf(ex);
-        if (a && !seen.has(a.id) && exHistory(a.id).length) {
+        if (a && !seen.has(a.id) && exHistAll(a.id).length) {
           seen.add(a.id);
           out.push({ ...a, wk: k, swapped: true });
         }
       }
     // travel and injury versions that have been logged (they keep their own history)
     for (const id in EXBY)
-      if (!seen.has(id) && !EXBY[id].chk && exHistory(id).length) {
+      if (!seen.has(id) && !EXBY[id].chk && exHistAll(id).length) {
         const o = EXBY[id].orig || id,
           wk = TK.find((k) => PROGRAM[k].ex.some((e) => e.id === o)) || TK[0] || "pushA";
         seen.add(id);
@@ -16867,7 +17805,7 @@ service cloud.firestore {
     FOLD_FN.lift = () => F;
     const prs = exs
       .map((e) => {
-        const hh = exHistory(e.id);
+        const hh = exHistAll(e.id); // a record set on a weak day is still a record
         if (!hh.length) {
           return null;
         }
@@ -17206,7 +18144,7 @@ service cloud.firestore {
       .sort((a, b) => b[1] - a[1])
       .slice(0, 4);
     return `<section class="card" id="foodweek" style="--c:var(--pull)"><h2 class="sec-t">Last 7 days</h2><p class="small muted" style="margin-bottom:10px">Protein-rich meals per day. The line is your goal of ${PGOAL}.</p>
-    <div class="fw">${days.map((x) => `<div class="fw-c${x.d === t ? " now" : ""}"><div class="fw-b"><i class="${x.r >= PGOAL ? "ok" : ""}" style="height:${Math.min(100, (x.r / (PGOAL + 1)) * 100)}%"></i></div><b class="num">${x.n ? x.r : "–"}</b><span>${fmt(x.d, { weekday: "short" }).slice(0, 2)}</span></div>`).join("")}<div class="fw-goal" style="top:${(84 * (1 - PGOAL / (PGOAL + 1))).toFixed(1)}px"></div></div>
+    <div class="fe-w">${days.map((x) => `<div class="fw-c${x.d === t ? " now" : ""}"><div class="fw-b"><i class="${x.r >= PGOAL ? "ok" : ""}" style="height:${Math.min(100, (x.r / (PGOAL + 1)) * 100)}%"></i></div><b class="num">${x.n ? x.r : "–"}</b><span>${fmt(x.d, { weekday: "short" }).slice(0, 2)}</span></div>`).join("")}<div class="fw-goal" style="top:${(84 * (1 - PGOAL / (PGOAL + 1))).toFixed(1)}px"></div></div>
     ${top.length ? `<p class="small" style="margin-top:10px">This week: ${top.map(([k, n]) => `<b>${FTAGN[k]}</b> ${n}×`).join(" · ")}</p>` : ""}</section>`;
   }
   // change the food log and redraw only the cards that depend on it
@@ -18383,6 +19321,7 @@ service cloud.firestore {
     }
     if (T.over && !fixed && Date.now() - T.end > EXTRA_MAX) {
       endTimer();
+      fxSync();
       return;
     }
     $("#ttime").textContent = !T.over ? `${Math.floor(s / 60)}:${pad(s % 60)}` : fixed ? "Go" : extraTxt();
@@ -18390,6 +19329,7 @@ service cloud.firestore {
     $("#tval").style.strokeDashoffset = (113.1 * (1 - left / (T.total * 1e3))).toFixed(1);
     el.style.setProperty("--rp", Math.max(0, Math.min(1, left / (T.total * 1e3))).toFixed(3));
     restInline(left);
+    fxTick();
     if (!T.over || first) {
       restGlow(left);
     }
@@ -18406,6 +19346,7 @@ service cloud.firestore {
         clearInterval(tIv);
         T = null;
         restInline(0);
+        fxSync();
         setTimeout(() => {
           if (!T) {
             el.classList.remove("show", "over");
@@ -18762,6 +19703,7 @@ service cloud.firestore {
         ],
         "Timeline: your session as a thin path. List: a calm list. In both, the exercise you're on opens. Tiles: one square per exercise",
       )}
+      ${SWI("ui.focus", "Focus mode", "Only the essentials while you train: one set at a time, big numbers, the rest timer. Also the button at the top of Today.")}
       ${SWI("ui.figs", "Exercise pictures on cards", "Tap a picture to see it move")}
       ${SWI("ui.confetti", "Confetti when you finish")}
       ${SWI("ui.intro", "Countdown intro", "3, 2, 1, GO! when you tap Start workout")}
@@ -19458,8 +20400,23 @@ service cloud.firestore {
     if (a === "czall") {
       return CZ_all(b);
     }
-    if (a === "czef") {
-      return CZ_ef(b);
+    if (a === "feelset") {
+      return feelSetAct(b);
+    }
+    if (a === "feelday") {
+      return feelDayAct(b);
+    }
+    if (a === "feelend") {
+      return feelEndAct(b);
+    }
+    if (/^easy(go|no|end)$/.test(a)) {
+      return easyAct(a, b);
+    }
+    if (a === "focus") {
+      return fxToggle();
+    }
+    if (/^fx/.test(a)) {
+      return fxAct(a, b);
     }
     if (a === "czhide") {
       return CZ_hide();
@@ -20014,6 +20971,7 @@ service cloud.firestore {
         picks: keep.picks,
         trav: keep.trav,
         inj: keep.inj,
+        easy: keep.easy,
         plFix: keep.plFix,
         progs: keep.progs,
         body: keep.body,
@@ -20374,7 +21332,7 @@ service cloud.firestore {
 
   function toggleSet(btn) {
     unlockAudio();
-    const row = btn.closest(".set");
+    const row = btn.closest(".set,.fxs");
     const k = row.dataset.ex;
     const i = +row.dataset.i;
     const d = S.sel;
@@ -20387,6 +21345,9 @@ service cloud.firestore {
     if (st.ok) {
       st.ok = false;
       delete st.dk;
+      delete st.h;
+      delete st.ha;
+      S.lastTick = null;
       if (st.pr) {
         st.pr = false;
         row.classList.remove("pr");
@@ -20396,6 +21357,7 @@ service cloud.firestore {
       if (row.nextElementSibling && row.nextElementSibling.classList.contains("cz-ef")) {
         row.nextElementSibling.remove();
       }
+      feelFresh(d);
       btn.setAttribute("aria-pressed", "false");
     } else {
       if (!ex.chk) {
@@ -20424,11 +21386,18 @@ service cloud.firestore {
           }
         }
       }
+      const fe = feelNow(d, k); // carried over until you say otherwise
       st.ok = true;
+      if (fe) {
+        st.h = fe;
+        st.ha = 1;
+      }
+      S.lastTick = { d, k, i, at: Date.now() };
       row.classList.add("ok", "just");
       btn.setAttribute("aria-pressed", "true");
       liveTick(doc, d);
-      CZ_efDom(row, d, k, i, st, arr);
+      dataChanged();
+      feelRowDom(row, d, k, i);
       if (!ex.chk && (st.w != null || st.r != null)) {
         const sc = score(ex, st.w, st.r);
         const prev = bestBefore(ex, d);
@@ -20446,7 +21415,9 @@ service cloud.firestore {
               `New record: ${ex.bw ? `${st.r} reps${st.w ? " +" + kg(st.w) + " kg" : ""}` : `${kg(st.w)} kg \xD7 ${st.r}`}`,
             );
           }, 350);
-          funRecord(row);
+          if (!focusOn()) {
+            funRecord(row);
+          }
           trackBoom(
             row.closest(".ex"),
             `Record \xB7 ${ex.n.split(" (")[0]} \xB7 ${ex.bw ? `${st.r} reps` : `${kg(st.w)} \xD7 ${st.r}`}`,
@@ -20461,7 +21432,7 @@ service cloud.firestore {
       const n = setsFor(d, ex, k);
       const lastSet = arr.slice(0, n).filter((s) => s && s.ok).length === n;
       const c = counts(d);
-      if (!st.pr) {
+      if (!st.pr && !focusOn()) {
         if (lastSet && c.ok < c.tot) {
           funStamp(row, TYPES[wk.type]);
         } else if (c.ok < c.tot) {
@@ -20479,6 +21450,7 @@ service cloud.firestore {
             d,
             next: true,
             fixed: true,
+            s: [k, i],
           });
         } else {
           const nx = lastSet ? nextOpen(d, k) : null;
@@ -20486,6 +21458,7 @@ service cloud.firestore {
             id: nx ? nx.ex.id : ex.id,
             d,
             next: !!nx,
+            s: [k, i],
           });
         }
       } else if (T && T.over) {
@@ -20519,6 +21492,13 @@ service cloud.firestore {
       doc.done = true;
       touch("d" + d);
       celebrate();
+    }
+    if (focusOn()) {
+      S.fxR = st.ok && !T && !doc.done ? Date.now() : null;
+      S.fxTap = false;
+      if (S.fxK && okSetsOf(doc, S.fxK).length) {
+        S.fxK = okSetsOf(doc, S.fxK).length < setsFor(d, slotEx(d, +S.fxK.split("@")[1]), S.fxK) ? S.fxK : null;
+      }
     }
     refreshToday();
   }
@@ -21435,9 +22415,16 @@ service cloud.firestore {
       touch("d" + S.sel);
     }
     const sd = S.sel;
+    S.fxEnd = sd; // focus mode has its own last screen instead of the summary
     setTimeout(
       () => {
-        if (S.tab === "today" && S.sel === sd && isDone(sd) && !$("#sheet").classList.contains("show")) {
+        if (
+          S.tab === "today" &&
+          S.sel === sd &&
+          isDone(sd) &&
+          !focusOn() &&
+          !$("#sheet").classList.contains("show")
+        ) {
           summary(sd);
         }
       },
@@ -21530,7 +22517,7 @@ service cloud.firestore {
       return;
     }
     if (el.dataset.f === "w" || el.dataset.f === "r" || el.dataset.f === "dw" || el.dataset.f === "dr") {
-      const row = el.closest(".set");
+      const row = el.closest(".set,.fxs");
       if (!row) return;
       const doc = ensureDay(S.sel),
         k = row.dataset.ex,
@@ -21723,6 +22710,7 @@ service cloud.firestore {
         S.tab !== "today" ||
         S.edit ||
         !SET().ui.swipe ||
+        focusOn() ||
         e.touches.length !== 1 ||
         e.target.closest("input,select,.chart,.nights")
       ) {
@@ -21926,6 +22914,7 @@ service cloud.firestore {
     clearInterval(tIv);
     tIv = setInterval(tick, 200);
     tick();
+    fxSync();
   }
   connect();
   if (fbOK() && lsGet("aub.fb.uid")) fbStart();
