@@ -10,8 +10,8 @@ const read = (p) => readFileSync(new URL(p, root), "utf8");
 
 function build() {
   let html = read("src/index.html");
-  const css = transformSync(read("src/style.css"), { loader: "css", minify: true, target: "safari17" }).code.trim();
-  const js = transformSync(read("src/app.js"), { loader: "js", minify: true, target: "safari17" }).code.trim();
+  const css = transformSync(read("src/style.css"), { loader: "css", minify: true, target: "safari17" }).code.trim().replaceAll("../vs/", "vs/"); // the pictures sit next to index.html
+  const js = transformSync(read("src/app.js"), { loader: "js", minify: true, target: "safari17" }).code.trim().replaceAll("../vs/", "vs/");
   if (/<\/(script|style)/i.test(js) || /<\/style/i.test(css)) throw new Error("a closing </script> or </style> would end the inline block early");
   const put = (tag, code) => {
     if (html.split(tag).length !== 2) throw new Error(`src/index.html must contain ${tag} exactly once`);
