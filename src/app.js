@@ -10760,6 +10760,7 @@ service cloud.firestore {
             : "Back to normal targets for the rest",
       );
     }
+    if (b.closest("#sheet")) closeSheet();
     feelDraw(k);
   }
 
@@ -13172,7 +13173,8 @@ service cloud.firestore {
     if (wkOf(d).rest || !plan(d).length) return "off";
     if (isDone(d)) return S.fxEnd === d ? "end" : "before";
     if (!liveNow(d)) return "before";
-    if ((T && T.hx && T.hx.d === d) || S.fxR) return "rest";
+    // once the timer is done the next set comes up by itself, with the extra rest in small
+    if ((T && !T.over && T.hx && T.hx.d === d) || S.fxR) return "rest";
     return fxWarm(d, fxNext(d)) ? "warm" : "set";
   }
 
@@ -13206,6 +13208,10 @@ service cloud.firestore {
     return k === d + it.k && v ? v.split(",") : [];
   }
 
+  // the extra rest you're taking, counting up on the page of the next set ("" = none)
+  const fxExtra = (d) =>
+    T && T.over && T.hx && T.hx.d === d ? `<p class="fx-xr">Extra rest <b class="num" id="fx-xt">${extraTxt()}</b></p>` : "";
+
   function fxWarmUp(d) {
     const it = fxNext(d);
     const w = fxWarm(d, it);
@@ -13214,7 +13220,7 @@ service cloud.firestore {
       const ok = on.includes(String(i));
       return `<li><button data-act="fxwstep" data-v="${i}" aria-pressed="${ok}"${/^<b/.test(x) ? ' class="big"' : ""}><i>${IC.check}</i><span>${x}</span></button></li>`;
     });
-    return `${fxHead(d, true)}<div class="fx-mid"><div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1><p class="fx-wh">${IC.flame || ""}<b>Warm up first</b></p></div>
+    return `${fxHead(d, true)}<div class="fx-mid"><div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1><p class="fx-wh">${IC.flame || ""}<b>Warm up first</b></p>${fxExtra(d)}</div>
       <div class="fx-warm">${rows.length ? `<ul>${rows.join("")}</ul>` : ""}<p>${w.t}</p></div>
       <div class="fx-wf"><button class="fx-go" data-act="wu" data-v="${it.k}">${IC.check}Warm-up done</button><button class="linkb" data-act="fxwskip" data-v="${it.k}">Skip it</button></div></div>`;
   }
@@ -13332,7 +13338,7 @@ service cloud.firestore {
     while (arr[j] && arr[j].ok) j++;
     const st = arr[j] || {};
     const line = fxLine(d, it);
-    const top = `<div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1>${fxBoxes(j, n)}${line ? `<p>${line}</p>` : ""}</div>`;
+    const top = `<div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1>${fxBoxes(j, n)}${fxExtra(d)}${line ? `<p>${line}</p>` : ""}</div>`;
     let mid;
     let btn = `<button class="fx-go chk" data-act="chk">${IC.check}Done</button>`;
     if (holdOf(ex)) {
@@ -13376,7 +13382,7 @@ service cloud.firestore {
     return `${fxHead(d, true)}${fxNames(d, it)}<section class="fx-panel"><div class="fx-ph"><b id="fx-rl">${R.l}</b><span>${fixed ? `Now: ${it ? fxName(it) : ""}` : fxThen(d, it)}</span></div>${wl}
       <div class="fx-time num" id="fx-time">${R.t}</div>
       ${A ? `<div class="fx-ask"><p class="fx-q">${escH(A.q)}</p><div class="feel-b">${feelBtns("feelset", l[0] + "|" + l[1], A.v)}</div></div>` : ""}
-      <div class="fx-two"><button class="fx-g" data-act="t15" id="fx-15"${T && !T.over ? "" : " disabled"}>+15 s</button><button class="fx-g" data-act="fxskip" id="fx-skip">${R.b}</button></div></section>`;
+      <div class="fx-two"><button class="fx-g" data-act="t15" id="fx-15"${T ? "" : " disabled"}>+15 s</button><button class="fx-g" data-act="fxskip" id="fx-skip">${R.b}</button></div></section>`;
   }
 
   function fxRestTxt() {
@@ -13387,9 +13393,9 @@ service cloud.firestore {
     const s = Math.ceil(Math.max(0, T.end - Date.now()) / 1e3);
     const fixed = T.hx && T.hx.fixed;
     return {
-      l: fixed ? "Switch" : T.over ? "Extra rest" : "Rest",
-      t: T.over && !fixed ? extraTxt() : `${Math.floor(s / 60)}:${pad(s % 60)}`,
-      b: T.over || fixed ? "Go" : "Skip",
+      l: fixed ? "Switch" : "Rest",
+      t: `${Math.floor(s / 60)}:${pad(s % 60)}`,
+      b: fixed ? "Go" : "Skip",
     };
   }
 
@@ -13424,7 +13430,10 @@ service cloud.firestore {
   }
   // after something that may have changed the screen to show (the rest ended, the workout finished…)
   function fxSync() {
-    if (focusOn() && S.fxM !== fxMode(S.sel)) fxDraw();
+    if (!focusOn()) return;
+    const m = fxMode(S.sel);
+    const extra = (m === "set" || m === "warm") && fxExtra(S.sel) && !$("#fx-xt");
+    if (S.fxM !== m || extra) fxDraw();
   }
 
   // the page around it: no top bar, no tab bar while you lift
@@ -13489,14 +13498,18 @@ service cloud.firestore {
   function fxTick() {
     const c = $("#fx-clock");
     if (c) c.textContent = fmtDur(sessionMs(dayDoc(S.sel)) || 0);
+    const x = $("#fx-xt");
+    if (x) {
+      if (T && T.over) x.textContent = extraTxt();
+      else x.closest(".fx-xr").remove();
+    }
     const t = $("#fx-time");
     if (!t) return;
     const R = fxRestTxt();
     if (t.textContent !== R.t) t.textContent = R.t;
     $("#fx-rl").textContent = R.l;
     $("#fx-skip").textContent = R.b;
-    $("#fx-15").disabled = !T || T.over;
-    t.closest(".fx-panel").classList.toggle("over", !!(T && T.over));
+    $("#fx-15").disabled = !T;
   }
 
   function fxToggle() {
@@ -13524,9 +13537,16 @@ service cloud.firestore {
     const wu = it && S.fxM === "set" && !okSetsOf(doc, it.k).length && wuText(d, it, true);
     const any = Object.keys((doc && doc.ex) || {}).some((k) => okSetsOf(doc, k).length);
     const st = stwState(doc);
+    // the question of the last set, when the rest ended before you answered it
+    const l = S.lastTick && S.lastTick.d === d && S.fxM !== "rest" && SET().coach !== "off" && !wkOf(d).light ? S.lastTick : null;
+    const q = l && ((doc.ex || {})[l.k] || [])[l.i];
+    const A = q && q.ok && !(q.h && !q.ha) ? feelAsk(d, l.k, l.i) : null;
+    const ask = A
+      ? `<div class="fx-ask"><p class="fx-q">${escH(A.q)}</p><div class="feel-b">${feelBtns("feelset", l.k + "|" + l.i, A.v)}</div></div>`
+      : "";
     e.classList.remove("full");
     e.style.setProperty("--c", TYPES[wkOf(d).type]);
-    e.innerHTML = `<div class="grab"></div><div class="fx-menu">${it ? `<h2 class="sec-t">${fxName(it)}</h2>` : ""}<div class="fx-mg">${wu ? B("warm", "Show the warm-up") : ""}${it ? B("demo", "How to do it") + B("swap", "Swap") + B("later", "Do it later") + B("skip", "Skip it") : ""}${any ? B("undo", "Undo last set") : ""}${it ? B("xset", "Add a set") : ""}${B(st === "run" ? "pause" : "go", st === "run" ? "Pause" : "Resume")}${B("fin", "Finish workout")}</div><button class="linkb" data-act="close">Close</button></div>`;
+    e.innerHTML = `<div class="grab"></div><div class="fx-menu">${ask}${it ? `<h2 class="sec-t">${fxName(it)}</h2>` : ""}<div class="fx-mg">${wu ? B("warm", "Show the warm-up") : ""}${it ? B("demo", "How to do it") + B("swap", "Swap") + B("later", "Do it later") + B("skip", "Skip it") : ""}${any ? B("undo", "Undo last set") : ""}${it ? B("xset", "Add a set") : ""}${B(st === "run" ? "pause" : "go", st === "run" ? "Pause" : "Resume")}${B("fin", "Finish workout")}</div><button class="linkb" data-act="close">Close</button></div>`;
     showSheet();
   }
 
@@ -15358,9 +15378,20 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-26g";
+  const APP_VER = "2026-12-26h";
 
   const NEWS = [
+    {
+      v: "2026-12-26h",
+      d: "26 Dec",
+      items: [
+        [
+          "var(--pull)",
+          "The next set comes by itself",
+          "In focus mode, the page moves on when the rest is over. The extra rest you take is shown there in small. Didn't say how the set felt? The question waits in the … menu.",
+        ],
+      ],
+    },
     {
       v: "2026-12-26g",
       d: "26 Dec",
@@ -19908,6 +19939,8 @@ service cloud.firestore {
             el.classList.remove("show", "over");
           }
         }, 5e3);
+      } else {
+        fxSync();
       }
     }
   }
