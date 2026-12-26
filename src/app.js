@@ -12766,12 +12766,13 @@ service cloud.firestore {
 
   const focusOn = () => !!SET().ui.focus && S.tab === "today" && !S.edit && S.sel === wkDay();
 
-  // which of the four screens to draw
+  // which of the screens to draw
   function fxMode(d) {
     if (wkOf(d).rest || !plan(d).length) return "off";
     if (isDone(d)) return S.fxEnd === d ? "end" : "before";
     if (!liveNow(d)) return "before";
-    return (T && T.hx && T.hx.d === d) || S.fxR ? "rest" : "set";
+    if ((T && T.hx && T.hx.d === d) || S.fxR) return "rest";
+    return fxWarm(d, fxNext(d)) ? "warm" : "set";
   }
 
   const fxOpen = (d, it) => !it.skip && okSetsOf(dayDoc(d), it.k).length < setsFor(d, it.ex, it.k);
@@ -12790,6 +12791,32 @@ service cloud.firestore {
   }
 
   const fxName = (it) => escH(it.ex.n.split(" (")[0]);
+
+  // the warm-up still to do before the first set of an exercise (null once it's done, skipped, or a set is ticked)
+  function fxWarm(d, it) {
+    const doc = dayDoc(d);
+    if (!it || okSetsOf(doc, it.k).length || (doc && doc.wu && doc.wu[it.k]) || S.fxWs === d + it.k) return null;
+    return wuText(d, it, (plan(d).find((x) => !x.skip && !x.ex.chk) || it).k === it.k);
+  }
+
+  // the warm-up steps you ticked, kept if the phone reloads the app in the meantime: "day+exercise|0,2"
+  function fxWsteps(d, it) {
+    const [k, v] = String(lsGet("aub.fxwu") || "").split("|");
+    return k === d + it.k && v ? v.split(",") : [];
+  }
+
+  function fxWarmUp(d) {
+    const it = fxNext(d);
+    const w = fxWarm(d, it);
+    const on = fxWsteps(d, it);
+    const rows = w.list.map((x, i) => {
+      const ok = on.includes(String(i));
+      return `<li><button data-act="fxwstep" data-v="${i}" aria-pressed="${ok}"${/^<b/.test(x) ? ' class="big"' : ""}><i>${IC.check}</i><span>${x}</span></button></li>`;
+    });
+    return `${fxHead(d, true)}<div class="fx-mid"><div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1><p class="fx-wh">${IC.flame || ""}<b>Warm up first</b></p></div>
+      <div class="fx-warm">${rows.length ? `<ul>${rows.join("")}</ul>` : ""}<p>${w.t}</p></div>
+      <div class="fx-wf"><button class="fx-go" data-act="wu" data-v="${it.k}">${IC.check}Warm-up done</button><button class="linkb" data-act="fxwskip" data-v="${it.k}">Skip it</button></div></div>`;
+  }
 
   function fxHead(d, live) {
     const c = counts(d);
@@ -12906,7 +12933,7 @@ service cloud.firestore {
   function fxThen(d, it) {
     if (!it) return "Last one";
     const j = okSetsOf(dayDoc(d), it.k).length;
-    if (!j) return `Then: ${fxName(it)}`;
+    if (!j && !(T && T.hx && T.hx.wu)) return `Then: ${fxName(it)}`;
     if (it.ex.chk) return `Set ${j + 1}: ${escH(it.ex.r)}`;
     const g = setGoal(d, it, j);
     const w = num(g.w);
@@ -12917,9 +12944,12 @@ service cloud.firestore {
     const it = fxNext(d);
     const l = (T && T.hx && T.hx.s) || (S.lastTick && S.lastTick.d === d ? [S.lastTick.k, S.lastTick.i] : null);
     const fixed = T && T.hx && T.hx.fixed;
-    const A = l && !fixed && SET().coach !== "off" && !wkOf(d).light ? feelAsk(d, l[0], l[1]) : null;
+    const warmed = T && T.hx && T.hx.wu;
+    const w = fixed || warmed ? null : fxWarm(d, it);
+    const wl = w && w.list.length ? `<p class="fx-wl">${IC.flame || ""}<span>Warm up: ${w.list.join(" · ")}</span></p>` : "";
+    const A = l && !fixed && !warmed && SET().coach !== "off" && !wkOf(d).light ? feelAsk(d, l[0], l[1]) : null;
     const R = fxRestTxt();
-    return `${fxHead(d, true)}${fxNames(d, it)}<section class="fx-panel"><div class="fx-ph"><b id="fx-rl">${R.l}</b><span>${fixed ? `Now: ${it ? fxName(it) : ""}` : fxThen(d, it)}</span></div>
+    return `${fxHead(d, true)}${fxNames(d, it)}<section class="fx-panel"><div class="fx-ph"><b id="fx-rl">${R.l}</b><span>${fixed ? `Now: ${it ? fxName(it) : ""}` : fxThen(d, it)}</span></div>${wl}
       <div class="fx-time num" id="fx-time">${R.t}</div>
       ${A ? `<div class="fx-ask"><p class="fx-q">${escH(A.q)}</p><div class="feel-b">${feelBtns("feelset", l[0] + "|" + l[1], A.v)}</div></div>` : ""}
       <div class="fx-two"><button class="fx-g" data-act="t15" id="fx-15"${T && !T.over ? "" : " disabled"}>+15 s</button><button class="fx-g" data-act="fxskip" id="fx-skip">${R.b}</button></div></section>`;
@@ -12961,7 +12991,7 @@ service cloud.firestore {
     const body =
       mode === "off"
         ? `${fxHead(d, false)}<h1 class="fx-t">${wk.rest ? "Rest day" : escH(wk.name)}</h1><p class="fx-off">${wk.rest ? escH(bannerMeta(d)) : "No exercises yet. Turn focus mode off to add some."}</p>`
-        : { before: fxBefore, set: fxSet, rest: fxRest, end: fxEndView }[mode](d);
+        : { before: fxBefore, warm: fxWarmUp, set: fxSet, rest: fxRest, end: fxEndView }[mode](d);
     return `<section class="fxv m-${mode}${was && was !== mode ? " fx-new" : ""}" style="--c:${wk.rest ? "var(--core)" : TYPES[wk.type]}">${body}</section>`;
   }
 
@@ -12978,7 +13008,7 @@ service cloud.firestore {
     const on = focusOn();
     const H = document.documentElement.classList;
     H.toggle("fx", on);
-    H.toggle("fx-live", on && ["set", "rest", "end"].includes(S.fxM));
+    H.toggle("fx-live", on && ["warm", "set", "rest", "end"].includes(S.fxM));
     const b = $("#fxbtn");
     if (b) b.hidden = !(S.tab === "today" && S.sel === wkDay());
     if (on) view.querySelectorAll(".fx-num input").forEach(fxPaint);
@@ -13046,17 +13076,13 @@ service cloud.firestore {
     const doc = dayDoc(d);
     const e = $("#sheet");
     const B = (m, t) => `<button class="fx-g" data-act="fxm" data-v="${m}">${t}</button>`;
-    let wu = "";
-    if (it && !okSetsOf(doc, it.k).length) {
-      const first = plan(d).find((x) => !x.skip && !x.ex.chk);
-      const w = wuText(d, it, false);
-      if (w) wu = `<p class="fx-wu"><b>Warm up${first === it ? " first" : ""}</b>${w.sets || w.tip}</p>`;
-    }
+    // back to the warm-up, as long as set 1 isn't done
+    const wu = it && S.fxM === "set" && !okSetsOf(doc, it.k).length && wuText(d, it, true);
     const any = Object.keys((doc && doc.ex) || {}).some((k) => okSetsOf(doc, k).length);
     const st = stwState(doc);
     e.classList.remove("full");
     e.style.setProperty("--c", TYPES[wkOf(d).type]);
-    e.innerHTML = `<div class="grab"></div><div class="fx-menu">${it ? `<h2 class="sec-t">${fxName(it)}</h2>${wu}` : ""}<div class="fx-mg">${it ? B("demo", "How to do it") + B("swap", "Swap") + B("later", "Do it later") + B("skip", "Skip it") : ""}${any ? B("undo", "Undo last set") : ""}${it ? B("xset", "Add a set") : ""}${B(st === "run" ? "pause" : "go", st === "run" ? "Pause" : "Resume")}${B("fin", "Finish workout")}</div><button class="linkb" data-act="close">Close</button></div>`;
+    e.innerHTML = `<div class="grab"></div><div class="fx-menu">${it ? `<h2 class="sec-t">${fxName(it)}</h2>` : ""}<div class="fx-mg">${wu ? B("warm", "Show the warm-up") : ""}${it ? B("demo", "How to do it") + B("swap", "Swap") + B("later", "Do it later") + B("skip", "Skip it") : ""}${any ? B("undo", "Undo last set") : ""}${it ? B("xset", "Add a set") : ""}${B(st === "run" ? "pause" : "go", st === "run" ? "Pause" : "Resume")}${B("fin", "Finish workout")}</div><button class="linkb" data-act="close">Close</button></div>`;
     showSheet();
   }
 
@@ -13098,6 +13124,18 @@ service cloud.firestore {
       endTimer();
       return fxDraw();
     }
+    if (a === "fxwskip") {
+      S.fxWs = d + b.dataset.v;
+      return fxDraw();
+    }
+    if (a === "fxwstep") {
+      const it = fxNext(d);
+      const on = fxWsteps(d, it);
+      const i = b.dataset.v;
+      lsSet("aub.fxwu", `${d + it.k}|${on.includes(i) ? on.filter((x) => x !== i) : [...on, i]}`);
+      SND.tick();
+      return fxDraw();
+    }
     if (a === "fxsave") {
       S.fxEnd = null;
       toast(feelDay(dayDoc(d)) === 1 ? "Saved. Rest well" : "Saved");
@@ -13127,6 +13165,14 @@ service cloud.firestore {
     }
     closeSheet();
     S.fxK = null;
+    if (m === "warm") {
+      const doc = ensureDay(d);
+      if (doc.wu) delete doc.wu[it.k];
+      S.fxWs = null;
+      S.fxK = it.k;
+      touch("d" + d);
+      return fxDraw();
+    }
     if (m === "undo") return fxUndo();
     if (m === "later") return doLater(it.i);
     if (m === "skip") {
@@ -14868,9 +14914,20 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-26b";
+  const APP_VER = "2026-12-26c";
 
   const NEWS = [
+    {
+      v: "2026-12-26c",
+      d: "26 Dec",
+      items: [
+        [
+          "var(--warn)",
+          "Warm-up in focus mode",
+          "Before the first set of an exercise, focus mode now shows its warm-up on its own screen: every step and weight, to tick as you go. The rest before a new exercise shows it too.",
+        ],
+      ],
+    },
     {
       v: "2026-12-26b",
       d: "26 Dec",
@@ -16256,6 +16313,8 @@ service cloud.firestore {
   };
   const GEN_WU =
     "Before you start: 3–5 min of easy rowing or bike and 10 band pull-aparts (a warm-up, not cardio). ";
+  const GEN_STEPS = ["3–5 min of easy rowing or bike", "10 band pull-aparts"];
+  // the warm-up of an exercise (null = none): {sets, tip} for the cards, {list, t} step by step for focus mode
   function wuText(d, it, first) {
     const w =
       WU[it.ex.id] ||
@@ -16266,24 +16325,34 @@ service cloud.firestore {
               t: "A few easy reps first, with less range or some help, before your first hard set.",
             }
           : { s: [[0.6, 8]], t: "One lighter set to learn the path of this exercise." }
-        : null);
+        : first && !it.ex.chk // the first lift of the day always gets one: you're cold
+          ? it.ex.bw
+            ? { bw: true, t: "Then a few easy reps, with less range or some help, before your first hard set." }
+            : { s: [[0.6, 8]], t: "Then one lighter set before your first hard set." }
+          : null);
     if (!w) return null;
     let sets = "";
+    let list = [];
     if (!w.bw) {
       const W = workWeight(d, it),
         st = wuStep(it.ex);
-      sets = w.s
-        .map(([f, r]) =>
-          f === 0
-            ? `${w.bar ? "empty bar (20 kg)" : "bodyweight"} × ${r}`
-            : W
-              ? `<b class="num">${kg(roundTo(W * f, st))}</b> kg × ${r}`
-              : `~${Math.round(f * 100)}% × ${r}`,
-        )
-        .join(" · ");
+      list = w.s.map(([f, r]) =>
+        f === 0
+          ? `${w.bar ? "empty bar (20 kg)" : "bodyweight"} × ${r}`
+          : W
+            ? `<b class="num">${kg(roundTo(W * f, st))}</b> kg × ${r}`
+            : `~${Math.round(f * 100)}% × ${r}`,
+      );
+      sets = list.join(" · ");
       if (!W) sets += ` <span class="muted">(exact weights appear once you enter one)</span>`;
     }
-    return { sets, tip: (first ? GEN_WU : "") + w.t };
+    const pct = list.length && !workWeight(d, it) ? " The % are of the weight you'll use for set 1." : "";
+    return {
+      sets,
+      tip: (first ? GEN_WU : "") + w.t,
+      list: [...(first ? GEN_STEPS : []), ...list],
+      t: w.t + pct,
+    };
   }
   const wuStep = (ex) => (!BARBELL[ex.id] && /Dumbbell|dumbbell/.test(ex.n) ? 2 : 2.5);
   const roundTo = (v, st) => Math.max(st, Math.round(v / st) * st);
@@ -21216,10 +21285,13 @@ service cloud.firestore {
         startTimer(60, "after warm-up", TYPES[wkOf(d).type], {
           id: k.split("@")[0],
           d,
+          wu: true,
         });
       }
       touch("d" + d);
-      if (!row && tilesOn()) {
+      if (focusOn()) {
+        fxDraw();
+      } else if (!row && tilesOn()) {
         flipList();
       }
       return;
