@@ -21418,6 +21418,14 @@ html.vs-open {
   font: 800 44px/1 var(--display);
   color: #ffd86f;
 }
+/* the pot stays readable over the chips */
+.vsx[data-g="prove"] .vs-pot:before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -90px 0 -34px;
+  background: radial-gradient(50% 60% at 50% 60%, rgba(4,46,32,.92) 30%, rgba(4,46,32,0));
+}
 .vs-deck {
   position: absolute;
   left: 0;
