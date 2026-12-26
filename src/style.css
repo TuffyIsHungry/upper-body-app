@@ -18177,8 +18177,21 @@ html.fx-live .tabs {
   display: none;
 }
 
+/* the page is exactly one screen and doesn't scroll. The phone's own margins (notch, home bar) are counted once, in
+   .fxv: index.html already puts them on the page, so they're taken off here */
+html.fx {
+  padding-block: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 html.fx body {
   padding-bottom: 0;
+  overflow: visible;
+}
+
+html.fx body:before {
+  display: none;
 }
 
 html.fx .view {
@@ -18190,17 +18203,43 @@ html.fx .view {
 }
 
 .fxv {
+  --st:env(safe-area-inset-top,0px);
+  --sb:env(safe-area-inset-bottom,0px);
+  --pb:max(22px,calc(var(--sb) - 4px));
   --u:min(1px,.118svh);
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  min-height: 100svh;
-  padding: calc(env(safe-area-inset-top,0px) + 18px) 4px calc(env(safe-area-inset-bottom,0px) + 22px);
+  height: 100vh;
+  height: 100svh;
+  padding: max(16px,calc(var(--st) + 4px)) 4px var(--pb);
+}
+
+/* on the Home Screen there are no browser bars: the full height of the phone */
+@media (display-mode:standalone) {
+  .fxv {
+    height: 100vh;
+  }
 }
 
 .fxv.m-before,
 .fxv.m-off {
-  padding-bottom: calc(var(--tabh) + env(safe-area-inset-bottom,0px) + 28px);
+  padding-bottom: calc(var(--tabh) + var(--sb) + 24px);
+}
+
+/* what gives way when the phone is short: these scroll inside themselves */
+:is(.fx-names,.fx-foot,.fx-mid) {
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.fxv>:is(.fx-h,.fx-t,.fx-panel) {
+  flex: none;
+}
+
+.fx-names {
+  flex-shrink: 99;
 }
 
 .fxv button {
@@ -18254,11 +18293,26 @@ html.fx .view {
   font-size: 15px;
   color: var(--muted);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fx-clk span b {
+  font: inherit;
+  font-weight: 700;
+  color: var(--fg);
 }
 
 .fx-hb {
+  flex: none;
   display: flex;
   gap: 8px;
+}
+
+.fx-hb .lvl-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
 }
 
 .fx-b {
@@ -18323,11 +18377,11 @@ html.fx .view {
 .fx-names button {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
-  height: clamp(32px,calc((100svh - 560px)/var(--n)),46px);
+  height: clamp(28px,calc((100svh - var(--st) - var(--sb) - 478px)/var(--n)),46px);
   text-align: left;
-  font-size: 17.5px;
+  font-size: 16.8px;
   font-weight: 500;
   color: var(--muted);
 }
@@ -18379,8 +18433,9 @@ html.fx .view {
 }
 
 .fx-names em {
+  flex: none;
   font-style: normal;
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
 }
 
@@ -18582,6 +18637,19 @@ html .fxv .fx-go.chk {
   color: var(--muted);
 }
 
+.fx-top p.fx-left {
+  margin-top: 12px;
+  font-size: 18px;
+}
+
+.fx-left b {
+  color: var(--fg);
+}
+
+.fx-left+p {
+  margin-top: 4px;
+}
+
 .fx-sts {
   display: flex;
   flex-direction: column;
@@ -18741,18 +18809,20 @@ html .fxv .fx-go.chk {
 
 /* the rest panel */
 .fx-panel {
-  margin: auto -20px calc(-1*(env(safe-area-inset-bottom,0px) + 22px));
-  padding: 24px 28px calc(env(safe-area-inset-bottom,0px) + 26px);
+  --bgp:color-mix(in srgb,var(--c) 40%,var(--bg));
+  margin: auto -20px calc(-1*var(--pb));
+  padding: 24px 28px max(26px,calc(var(--sb) - 4px));
   display: flex;
   flex-direction: column;
   gap: 20px;
   border-radius: 34px 34px 0 0;
-  background: color-mix(in srgb,var(--c) 40%,var(--bg));
-  transition: background .4s;
+  background: var(--bgp);
+  box-shadow: 0 100px 0 var(--bgp); /* goes on past the bottom edge, whatever the phone does there */
+  transition: background .4s,box-shadow .4s;
 }
 
 .fx-panel.over {
-  background: color-mix(in srgb,var(--c) 56%,var(--bg));
+  --bgp:color-mix(in srgb,var(--c) 56%,var(--bg));
 }
 
 .fx-ph {
@@ -18964,6 +19034,38 @@ html .fxv .fx-go.chk {
   text-overflow: ellipsis;
 }
 
+/* narrow phones */
+@media (max-width:380px) {
+  .fx-clk {
+    gap: 8px;
+  }
+}
+
+@media (max-width:350px) {
+  .fx-hb {
+    gap: 6px;
+  }
+
+  .fx-hb>button.fx-b,
+  .fx-hb>button.lvl-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+  }
+
+  .fx-clk {
+    gap: 7px;
+  }
+
+  .fx-clk b {
+    font-size: 26px;
+  }
+
+  .fx-clk span {
+    font-size: 14px;
+  }
+}
+
 /* short phones */
 @media (max-height:700px) {
   .fx-names {
@@ -18973,7 +19075,7 @@ html .fxv .fx-go.chk {
   .fx-panel {
     gap: 12px;
     padding-top: 18px;
-    padding-bottom: calc(env(safe-area-inset-bottom,0px) + 18px);
+    padding-bottom: max(18px,calc(var(--sb) - 4px));
   }
 }
 
@@ -18989,7 +19091,7 @@ html .fxv .fx-go.chk {
   }
 
   .fxv.m-before {
-    padding-bottom: calc(var(--tabh) + env(safe-area-inset-bottom,0px) + 14px);
+    padding-bottom: calc(var(--tabh) + var(--sb) + 14px);
   }
 
   .fxv.m-before :is(.fx-go,.feel-b button) {
