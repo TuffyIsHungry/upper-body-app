@@ -2348,6 +2348,32 @@ button.tln-r:active .nm {
   white-space: nowrap;
 }
 
+/* rest over: the bar fills with colour and counts the extra time */
+.tlr.over {
+  background: var(--pull);
+  color: var(--on-c);
+}
+
+.tlr.over .trk,
+.timer.over .tr .trk {
+  stroke: color-mix(in srgb,var(--on-c) 35%,transparent);
+}
+
+.tlr.over .tlr-t b,
+.tlr.over .tlr-t small {
+  color: var(--on-c);
+}
+
+.tlr.over button {
+  background: color-mix(in srgb,var(--on-c) 22%,transparent);
+  color: var(--on-c);
+}
+
+.tlr.over [data-act=t15],
+.timer.over [data-act=t15] {
+  display: none;
+}
+
 .timer.show.inl {
   transform: translate(-50%,170%);
   visibility: hidden;
@@ -13990,6 +14016,24 @@ html[data-style=track] .tlr button {
 html[data-style=track] .tlr button:last-of-type {
   background: var(--pull);
   color: #fff;
+}
+
+html[data-style=track] .tlr.over {
+  background: var(--pull);
+}
+
+html[data-style=track] .tlr.over:after {
+  display: none;
+}
+
+html[data-style=track] .tlr.over .tlr-t b,
+html[data-style=track] .tlr.over .tlr-t small,
+html[data-style=track] .tlr.over button {
+  color: var(--on-c);
+}
+
+html[data-style=track] .tlr.over button {
+  background: color-mix(in srgb,var(--on-c) 22%,transparent);
 }
 
 html[data-style=track] .timer .tt b {

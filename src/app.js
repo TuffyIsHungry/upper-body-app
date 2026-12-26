@@ -5110,9 +5110,7 @@ service cloud.firestore {
       ex = slotEx(d, +k.split("@")[1]);
     if (!holdOf(ex)) return;
     if (HT && !(HT.k === k && HT.j === j && HT.s === sd)) hStop(true); // one hold at a time
-    T = null;
-    clearInterval(tIv);
-    $("#timer").classList.remove("show", "over"); // no rest countdown over a hold
+    endTimer(); // no rest countdown over a hold
     unlockAudio();
     const doc = ensureDay(d);
     liveTick(doc, d);
@@ -8798,7 +8796,7 @@ service cloud.firestore {
     }
     if (s === "over") {
       setTimeout(() => {
-        if (!T && glowEl) {
+        if ((!T || T.over) && glowEl) {
           glowEl.className = "rglow";
         }
       }, 1400);
@@ -12081,7 +12079,7 @@ service cloud.firestore {
       o = document.createElement("div");
       o.className = "tlr";
       o.innerHTML =
-        '<svg viewBox="0 0 38 38" aria-hidden="true"><circle class="trk" cx="19" cy="19" r="15"/><circle class="val" cx="19" cy="19" r="15"/></svg><span class="tlr-t"><b class="num"></b><small></small></span><button data-act="t15" aria-label="Add 15 seconds">+15 s</button><button data-act="tskip">Skip</button>';
+        '<svg viewBox="0 0 38 38" aria-hidden="true"><circle class="trk" cx="19" cy="19" r="15"/><circle class="val" cx="19" cy="19" r="15"/></svg><span class="tlr-t"><b class="num"></b><small></small></span><button data-act="t15" aria-label="Add 15 seconds">+15 s</button><button data-act="tskip"></button>';
       if (!REDUCED && o.animate) {
         o.animate(
           [
@@ -12112,8 +12110,15 @@ service cloud.firestore {
     const l = Math.ceil(t / 1e3);
     const r = o.querySelector("b");
     const c = o.querySelector("small");
-    const d = `${Math.floor(l / 60)}:${pad(l % 60)}`;
-    const p = T.hx.fixed ? T.label : "Rest \xB7 " + T.label;
+    const x = !!T.over && !T.hx.fixed;
+    const d = x ? extraTxt() : `${Math.floor(l / 60)}:${pad(l % 60)}`;
+    const p = T.hx.fixed ? T.label : (x ? "Extra rest \xB7 " : "Rest \xB7 ") + T.label;
+    o.classList.toggle("over", x);
+    const q = o.querySelector('[data-act="tskip"]');
+    const h = x ? "Hide" : "Skip";
+    if (q.textContent !== h) {
+      q.textContent = h;
+    }
     if (r.textContent !== d) {
       r.textContent = d;
     }
@@ -13974,9 +13979,20 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-11b";
+  const APP_VER = "2026-12-26a";
 
   const NEWS = [
+    {
+      v: "2026-12-26a",
+      d: "26 Dec",
+      items: [
+        [
+          "var(--pull)",
+          "See your extra rest",
+          "When your rest is over, the timer keeps going and counts the extra time, like +0:25, until you tick your next set. Tap Hide to close it. Nothing is saved.",
+        ],
+      ],
+    },
     {
       v: "2026-12-11b",
       d: "11 Dec",
@@ -18262,9 +18278,12 @@ service cloud.firestore {
   // hx = { id, d, next }: which lift's past sessions to show while resting (next = it is the upcoming exercise)
   function startTimer(sec, label, color, hx) {
     const st = SET();
-    if (!sec || !st.rest.auto) return;
+    if (!sec || !st.rest.auto) {
+      if (T && T.over) endTimer(); // the next set is done, so the extra rest is too
+      return;
+    }
     sec = hx && hx.fixed ? sec : Math.max(15, sec + (st.rest.adj || 0)); // the superset switch isn't stretched by the rest setting
-    T = { end: Date.now() + sec * 1000, total: sec, label, lastS: null, hx: hx || null };
+    T = { end: Date.now() + sec * 1000, total: sec, label, lastS: null, hx: hx || null, over: false };
     timerHist();
     const el = $("#timer");
     el.style.setProperty("--c", color);
@@ -18275,6 +18294,18 @@ service cloud.firestore {
     tIv = setInterval(tick, 200);
     tick();
   }
+  function endTimer() {
+    T = null;
+    clearInterval(tIv);
+    $("#timer").classList.remove("show", "over");
+    restInline(0);
+  }
+  // after zero the rest counts up ("+0:12"), only to look at: nothing is saved
+  const EXTRA_MAX = 30 * 60000; // forgotten timers go away by themselves
+  const extraTxt = () => {
+    const x = Math.max(0, Math.floor((Date.now() - T.end) / 1e3));
+    return `+${Math.floor(x / 60)}:${pad(x % 60)}`;
+  };
   const EXBY = {};
   for (const k in PROGRAM)
     for (const ex of PROGRAM[k].ex) {
@@ -18344,33 +18375,43 @@ service cloud.firestore {
       }
       T.lastS = s;
     }
-    $("#ttime").textContent = `${Math.floor(s / 60)}:${pad(s % 60)}`;
+    const el = $("#timer");
+    const fixed = !!(T.hx && T.hx.fixed);
+    const first = left <= 0 && !T.over;
+    if (first) {
+      T.over = true;
+    }
+    if (T.over && !fixed && Date.now() - T.end > EXTRA_MAX) {
+      endTimer();
+      return;
+    }
+    $("#ttime").textContent = !T.over ? `${Math.floor(s / 60)}:${pad(s % 60)}` : fixed ? "Go" : extraTxt();
+    el.querySelector('[data-act="tskip"]').textContent = T.over ? "Hide" : "Skip";
     $("#tval").style.strokeDashoffset = (113.1 * (1 - left / (T.total * 1e3))).toFixed(1);
-    $("#timer").style.setProperty("--rp", Math.max(0, Math.min(1, left / (T.total * 1e3))).toFixed(3));
+    el.style.setProperty("--rp", Math.max(0, Math.min(1, left / (T.total * 1e3))).toFixed(3));
     restInline(left);
-    restGlow(left);
-    if (left <= 0) {
-      clearInterval(tIv);
-      const el = $("#timer");
+    if (!T.over || first) {
+      restGlow(left);
+    }
+    if (first) {
       el.classList.add("over");
-      $("#ttime").textContent = "Go";
-      const late = Date.now() - T.end > 3e3;
-      $("#tlab").textContent =
-        T.hx && T.hx.fixed
-          ? T.label.replace("Superset \xB7 now", "Go:")
-          : late
-            ? "Rest finished while you were away"
-            : "Rest over \xB7 next set";
-      if (!late) {
+      $("#tlab").textContent = fixed
+        ? T.label.replace("Superset \xB7 now", "Go:")
+        : "Extra rest \xB7 " + T.label;
+      if (Date.now() - T.end <= 3e3) {
         SND.timer();
       }
-      T = null;
-      restInline(0);
-      setTimeout(() => {
-        if (!T) {
-          el.classList.remove("show", "over");
-        }
-      }, 5e3);
+      if (fixed) {
+        // the superset switch isn't a rest: it says Go and leaves
+        clearInterval(tIv);
+        T = null;
+        restInline(0);
+        setTimeout(() => {
+          if (!T) {
+            el.classList.remove("show", "over");
+          }
+        }, 5e3);
+      }
     }
   }
   function beep() {
@@ -19600,17 +19641,14 @@ service cloud.firestore {
       return;
     }
     if (a === "t15") {
-      if (T) {
+      if (T && !T.over) {
         T.end += 15e3;
         T.total += 15;
       }
       return;
     }
     if (a === "tskip") {
-      T = null;
-      clearInterval(tIv);
-      $("#timer").classList.remove("show", "over");
-      restInline(0);
+      endTimer();
       return;
     }
     if (a === "day") {
@@ -20450,6 +20488,8 @@ service cloud.firestore {
             next: !!nx,
           });
         }
+      } else if (T && T.over) {
+        endTimer();
       }
       if (lastSet && c.ok < c.tot && SET().ui.scroll) {
         const cards = [...view.querySelectorAll(".ex[data-card]:not(.skipped)")];
@@ -21403,9 +21443,7 @@ service cloud.firestore {
       },
       REDUCED ? 0 : 1100,
     );
-    T = null;
-    clearInterval(tIv);
-    $("#timer").classList.remove("show", "over");
+    endTimer();
     const skOff = S.sel === today() && sickEnd(true);
     xpFly(null, wkOf(sd).light ? 8 : 15, {
       label: "XP \xB7 done",
@@ -21873,9 +21911,13 @@ service cloud.firestore {
   });
   if (UI0 && UI0.y && (TABS.includes(h0) ? h0 === UI0.tab : true))
     requestAnimationFrame(() => scrollTo(0, UI0.y));
-  if (UI0 && UI0.timer && UI0.timer.end > Date.now() + 1000) {
+  if (
+    UI0 &&
+    UI0.timer &&
+    UI0.timer.end > Date.now() + (UI0.timer.hx && UI0.timer.hx.fixed ? 1000 : -EXTRA_MAX)
+  ) {
     const tm = UI0.timer;
-    T = { end: tm.end, total: tm.total, label: tm.label, lastS: null, hx: tm.hx || null };
+    T = { end: tm.end, total: tm.total, label: tm.label, lastS: null, hx: tm.hx || null, over: false };
     setTimeout(timerHist, 0);
     const el = $("#timer");
     el.style.setProperty("--c", tm.c || "var(--pull)");
