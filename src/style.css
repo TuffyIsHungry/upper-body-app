@@ -18062,44 +18062,861 @@ html[data-style=track] .cz-k {
   padding: 6px 4px;
 }
 
+/* weak / normal / strong: three equal buttons, tinted with their colour once chosen (--f) */
+.fe-w {
+  color: var(--warn);
+}
+
+.fe-s {
+  color: var(--good);
+}
+
+.feel-b,
 .cz-ef {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding: 2px 0 4px;
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 8px;
+}
+
+.feel-b button,
+.cz-ef button {
+  min-height: 46px;
+  border-radius: 13px;
+  background: color-mix(in srgb,var(--fg) 6%,transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--fg) 10%,transparent);
+  font-size: 15px;
+  font-weight: 600;
+  transition: background .2s,box-shadow .2s,transform .15s;
+}
+
+.feel-b button:active,
+.cz-ef button:active {
+  transform: scale(.96);
+}
+
+.feel-b button[aria-pressed=true],
+.cz-ef button[aria-pressed=true] {
+  background: color-mix(in srgb,var(--f) 24%,transparent);
+  box-shadow: inset 0 0 0 2px var(--f);
+}
+
+.cz-ef {
+  padding: 4px 0 6px;
 }
 
 .cz-ef>span {
-  flex-basis: 100%;
-  font-size: 12px;
-  color: var(--muted);
+  grid-column: 1/-1;
+  font-size: 14px;
   font-weight: 600;
 }
 
 .cz-ef button {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0;
-  padding: 6px 4px;
   min-height: 44px;
-  border-radius: 11px;
-  background: color-mix(in srgb,var(--fg) 6%,transparent);
-  font-size: 13px;
-  font-weight: 700;
 }
 
-.cz-ef button small {
-  font-size: 10.5px;
+.card.feel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.card.feel>b {
+  font-size: 16px;
+}
+
+.card.feel p,
+.feel-end p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.card.feel.ez {
+  --c:var(--warn);
+}
+
+.card.feel.ez p b {
+  color: var(--fg);
+}
+
+.card.feel.ez:has(>.linkb) {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.feel-ez {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.feel-ez .btn {
+  width: auto;
+}
+
+.feel-end p {
+  margin-top: 10px;
+}
+
+.rate-f {
+  padding-bottom: 14px;
+}
+
+.rate-f>b {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+/* ================= focus mode ================= */
+html.fx .top,
+html.fx #timer,
+html.fx-live .tabs {
+  display: none;
+}
+
+html.fx body {
+  padding-bottom: 0;
+}
+
+html.fx .view {
+  padding: 0;
+}
+
+.fx-tg {
+  color: var(--muted);
+}
+
+.fxv {
+  --u:min(1px,.118svh);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: calc(env(safe-area-inset-top,0px) + 18px) 4px calc(env(safe-area-inset-bottom,0px) + 22px);
+}
+
+.fxv.m-before,
+.fxv.m-off {
+  padding-bottom: calc(var(--tabh) + env(safe-area-inset-bottom,0px) + 28px);
+}
+
+.fxv button {
+  touch-action: manipulation;
+}
+
+.fxv.fx-new>:is(.fx-t,.fx-names,.fx-foot,.fx-mid) {
+  animation: fxIn .32s cubic-bezier(.2,.8,.2,1) both;
+}
+
+.fxv.fx-new>.fx-panel {
+  animation: fxUp .36s cubic-bezier(.2,.8,.2,1) both;
+}
+
+@keyframes fxIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes fxUp {
+  0% {
+    transform: translateY(40%);
+    opacity: 0;
+  }
+}
+
+.fx-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fx-clk {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.fx-clk b {
+  font-family: var(--display);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.fx-clk span {
+  font-size: 15px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.fx-hb {
+  display: flex;
+  gap: 8px;
+}
+
+.fx-b {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--fg) 14%,transparent);
+}
+
+.fx-b svg {
+  width: 23px;
+  height: 23px;
+}
+
+.fx-b.on {
+  background: var(--c);
+  color: var(--on-c);
+  box-shadow: none;
+}
+
+.fx-bar {
+  flex: none;
+  height: 6px;
+  margin-top: 16px;
+  border-radius: 3px;
+  background: color-mix(in srgb,var(--fg) 14%,transparent);
+  overflow: hidden;
+}
+
+.fx-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--c);
+}
+
+.fx-t {
+  margin: 22px 8px 0;
+  font-family: var(--display);
+  font-size: 56px;
+  font-weight: 700;
+  line-height: .95;
+  text-transform: uppercase;
+}
+
+.fx-off {
+  margin: 14px 8px 0;
+  font-size: 18px;
+  color: var(--muted);
+}
+
+/* the exercises: just their names. Rows get lower when there are many, so everything stays on one screen */
+.fx-names {
+  list-style: none;
+  margin: 14px 0 18px;
+  padding: 0 8px;
+}
+
+.fx-names button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  height: clamp(32px,calc((100svh - 560px)/var(--n)),46px);
+  text-align: left;
+  font-size: 17.5px;
   font-weight: 500;
   color: var(--muted);
 }
 
-.cz-ef button:active {
-  background: color-mix(in srgb,var(--c) 22%,transparent);
+.fx-names button span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fx-names button i {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  background: color-mix(in srgb,var(--fg) 28%,transparent);
+}
+
+.fx-names button.on {
+  color: var(--fg);
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.fx-names button.on i {
+  background: var(--c);
+}
+
+.fx-names button.done i {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin: 0 -4px;
+  background: none;
+  color: var(--good);
+}
+
+.fx-names button.done i svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fx-names em {
+  font-style: normal;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.fx-foot {
+  margin: auto 8px 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fx-foot .card {
+  margin-bottom: 18px;
+}
+
+.fx-q {
+  margin: 0 0 12px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.fxv .feel-b button {
+  min-height: 56px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--fg) 15%,transparent);
+  font-size: 17.5px;
+}
+
+.fxv .feel-b button[aria-pressed=true] {
+  background: color-mix(in srgb,var(--f) 26%,var(--surface));
+  box-shadow: inset 0 0 0 2px var(--f);
+}
+
+.fxv .feel-end p {
+  margin: 18px 0 0;
+  min-height: 46px;
+  text-align: center;
+  font-size: 17px;
+}
+
+.fxv .feel-end p b {
+  color: var(--fg);
+}
+
+.fxv .feel-end p b.fe-w {
+  color: var(--warn);
+}
+
+.fx-say {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 8px 0;
+  text-align: center;
+  font-size: 16.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.fx-say svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--c);
+}
+
+.fx-say b:not(.fe-w):not(.fe-s) {
+  color: var(--fg);
+}
+
+.fx-go,
+html .fxv .fx-go.chk {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex: none;
+  width: 100%;
+  height: 74px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--c);
+  box-shadow: none;
+  color: var(--on-c);
+  font-size: 24px;
+  font-weight: 700;
+  position: relative;
+}
+
+.fx-go.chk:before {
+  display: none;
+}
+
+.fx-go.chk path {
+  stroke-dashoffset: 0;
+}
+
+.fx-go:active,
+.fx-g:active,
+.fx-r:active,
+.fx-b:active {
+  transform: scale(.97);
+}
+
+.fx-go svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 1;
+}
+
+.fx-go.start {
+  height: 70px;
+  background: var(--good);
+  color: var(--bg);
+  font-size: 22px;
+}
+
+.fx-go.start svg {
+  fill: currentColor;
+  stroke-width: 1;
+}
+
+.fx-g {
+  height: 62px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--fg) 15%,transparent);
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.fx-g:disabled {
+  opacity: .4;
+}
+
+.fx-two {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 12px;
+}
+
+/* one set */
+.fx-mid {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 24px 8px 0;
+}
+
+.fx-top {
+  text-align: center;
+}
+
+.fx-ex {
+  margin: 0;
+  font-size: clamp(24px,7.6vw,30px);
+  font-weight: 700;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+
+.fx-seg {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.fx-seg i {
+  flex: 0 1 52px;
+  height: 10px;
+  border-radius: 5px;
+  background: color-mix(in srgb,var(--fg) 20%,transparent);
+}
+
+.fx-seg i.on {
+  background: var(--c);
+}
+
+.fx-seg i.nx {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--c);
+}
+
+.fx-top p {
+  margin: 14px 0 0;
+  min-height: 24px;
+  font-size: 16.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.fx-sts {
+  display: flex;
+  flex-direction: column;
+  gap: calc(28*var(--u));
+}
+
+.fx-st {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.fx-r {
+  width: 60px;
+  height: 60px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--fg) 15%,transparent);
+}
+
+.fx-r svg {
+  width: 26px;
+  height: 26px;
+  stroke-width: 2.2;
+}
+
+.fx-c {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.fx-c>span {
+  margin-top: 6px;
+  font-size: 18px;
+  color: var(--muted);
+}
+
+.fx-c small {
+  margin-top: 3px;
+  font-size: 16.5px;
+  color: var(--muted);
+}
+
+.fx-c small b {
+  color: var(--fg);
+}
+
+.fx-num {
+  position: relative;
+  display: block;
+  font-family: var(--display);
+  font-size: calc(124*var(--u));
+  font-weight: 700;
+  line-height: .9;
+}
+
+.fx-num.long {
+  font-size: calc(104*var(--u));
+}
+
+.fx-num input {
+  display: block;
+  width: 2ch;
+  max-width: 48vw;
+  height: .9em;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  outline-offset: 6px;
+  background: none;
+  font: inherit;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  caret-color: var(--c);
+}
+
+.fx-num input::placeholder {
+  color: var(--fg);
+  opacity: 1;
+}
+
+.fx-num input:focus::placeholder {
+  opacity: .35;
+}
+
+.fx-bd {
+  position: absolute;
+  left: calc(100% + 6px);
+  top: 2px;
+  height: 31px;
+  padding: 0 10px;
+  border-radius: 16px;
+  background: var(--good);
+  color: var(--bg);
+  font: 700 17px/31px var(--body);
+  white-space: nowrap;
+}
+
+.fx-num.long .fx-bd {
+  left: auto;
+  right: -14px;
+  top: -28px;
+}
+
+.fx-bd.dn {
+  background: var(--warn);
+}
+
+.fx-bd[hidden] {
+  display: none;
+}
+
+.fx-c.only {
+  margin: auto;
+}
+
+.fx-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 16.5px;
+  color: var(--muted);
+}
+
+.fx-drop input {
+  width: 58px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--fg) 15%,transparent);
+  text-align: center;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.fx-drop input::placeholder {
+  color: var(--fg);
+  opacity: 1;
+}
+
+.ex.fx-hold {
+  margin: auto 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  outline: 0;
+}
+
+/* the rest panel */
+.fx-panel {
+  margin: auto -20px calc(-1*(env(safe-area-inset-bottom,0px) + 22px));
+  padding: 24px 28px calc(env(safe-area-inset-bottom,0px) + 26px);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  border-radius: 34px 34px 0 0;
+  background: color-mix(in srgb,var(--c) 40%,var(--bg));
+  transition: background .4s;
+}
+
+.fx-panel.over {
+  background: color-mix(in srgb,var(--c) 56%,var(--bg));
+}
+
+.fx-ph {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.fx-ph b {
+  font-size: 23px;
+  white-space: nowrap;
+}
+
+.fx-ph span {
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: color-mix(in srgb,var(--fg) 82%,transparent);
+}
+
+.fx-time {
+  text-align: center;
+  font-family: var(--display);
+  font-size: calc(120*var(--u));
+  font-weight: 700;
+  line-height: .85;
+}
+
+.fx-panel .feel-b button {
+  min-height: 52px;
+}
+
+/* the end */
+.fx-done {
+  padding-top: 26px;
+  text-align: center;
+}
+
+.fx-done b {
+  display: block;
+  font-family: var(--display);
+  font-size: 96px;
+  font-weight: 700;
+  line-height: .95;
+  text-transform: uppercase;
+}
+
+.fx-done span {
+  display: block;
+  margin-top: 12px;
+  font-size: 18px;
+  color: var(--muted);
+}
+
+.fx-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.fx-menu .sec-t {
+  margin: 0;
+}
+
+.fx-menu>.linkb {
+  align-self: center;
+  min-height: 44px;
+}
+
+.fx-mg {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 10px;
+}
+
+.fx-mg .fx-g {
+  height: 56px;
+  background: var(--surface-2);
+  font-size: 16.5px;
+}
+
+.fx-wu {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.fx-wu>b:first-child {
+  display: block;
+  color: var(--fg);
+}
+
+/* short phones */
+@media (max-height:700px) {
+  .fx-names {
+    margin: 10px 0;
+  }
+
+  .fx-panel {
+    gap: 15px;
+    padding-top: 18px;
+    padding-bottom: calc(env(safe-area-inset-bottom,0px) + 18px);
+  }
+}
+
+@media (max-height:600px) {
+  .fx-t {
+    margin-top: 12px;
+    font-size: 38px;
+  }
+
+  .fx-names button {
+    height: 26px;
+    font-size: 16px;
+  }
+
+  .fxv.m-before {
+    padding-bottom: calc(var(--tabh) + env(safe-area-inset-bottom,0px) + 14px);
+  }
+
+  .fxv.m-before :is(.fx-go,.feel-b button) {
+    height: 50px;
+    min-height: 0;
+  }
+
+  .fx-mid {
+    gap: 12px;
+    padding-top: 14px;
+  }
+
+  .fx-seg {
+    margin-top: 10px;
+  }
+
+  .fx-num {
+    font-size: 66px;
+  }
+
+  .fx-num.long {
+    font-size: 60px;
+  }
+
+  .fx-num.long .fx-bd {
+    top: -24px;
+  }
+
+  .fx-mid .fx-go {
+    height: 58px;
+  }
+
+  .fx-time {
+    font-size: 78px;
+  }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .fxv.fx-new>* {
+    animation: none!important;
+  }
 }
 
 html {
