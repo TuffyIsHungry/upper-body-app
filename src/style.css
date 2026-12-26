@@ -20028,6 +20028,30 @@ html.rm .yrx * {
   bottom: 66px;
   transform: translateX(-50%) rotate(-6deg);
 }
+.t-quiz {
+  --tg: #241264;
+  grid-column: 1 / -1;
+}
+.vs-t.t-quiz {
+  height: 190px;
+}
+.t-quiz .vs-tp {
+  background-image: url(../vs/bg-quiz.webp);
+  background-position: 50% 22% !important;
+}
+.t-quiz .vs-tp img {
+  width: 146px;
+  left: auto;
+  right: 26px;
+  bottom: -2px;
+}
+.t-quiz .vs-tp:after {
+  inset: 0;
+  background: linear-gradient(90deg, rgba(36,18,100,.85), transparent 62%);
+}
+.vs-t.t-quiz .vs-tn {
+  right: 190px;
+}
 .t-boss .vs-tp {
   background-image: url(../vs/bg-arena.webp);
   background-position: 50% 92% !important;
@@ -20098,7 +20122,7 @@ html.rm .yrx * {
 .vs-wh img {
   width: 66px;
   height: 66px;
-  border-radius: 50%;
+  clip-path: circle();
   background: conic-gradient(from -22deg, #ff7a2e 45deg, #ffd23d 0 90deg, #35c46d 0 135deg, #f4f6fa 0 180deg, #3f8cff 0 225deg, #ff7fae 0 270deg, #a182ff 0 315deg, #4fcbb4 0);
   background-clip: content-box;
   padding: 5px;
@@ -20252,6 +20276,11 @@ html.vs-open {
   --ad: #c59430;
   --s: #14533b;
   --t: #cdebdc;
+}
+.vsx[data-g="quiz"] {
+  --p: #24135e;
+  --s: #44309a;
+  --t: #d3caf5;
 }
 .vsx[data-g="wheel"],
 .vsx[data-g="pay"] {
@@ -21712,6 +21741,40 @@ html.vs-open {
     transform: translate(1.2px, -.8px) rotate(.25deg);
   }
 }
+/* lying down or on all fours: the same for push-ups */
+.vs-payers.p-push.n2,
+.vs-payers.p-push.n3 {
+  flex-direction: column;
+  align-items: center;
+}
+.vs-payers.p-push.n2 span,
+.vs-payers.p-push.n3 span {
+  margin: -34cqw 0 0;
+}
+.vs-payers.p-push span:first-child:not(:last-child) {
+  translate: -15cqw 0;
+}
+.vs-payers.p-push span:last-child:not(:first-child) {
+  translate: 15cqw 0;
+}
+.vsx[data-g="pay"] .vs-stage.party {
+  background: #35105c;
+}
+.vsx[data-g="pay"] .vs-stage.party .vs-bg {
+  background-image: url(../vs/bg-party.webp);
+}
+.vs-s.on .p-dance img {
+  animation: vsDance .92s ease-in-out infinite;
+}
+@keyframes vsDance {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: translateY(-9px) rotate(5deg);
+  }
+}
 .vs-cnt {
   display: flex;
   align-items: baseline;
@@ -21724,6 +21787,612 @@ html.vs-open {
 .vs-cnt small {
   font-size: 19px;
   color: var(--t);
+}
+
+/* Know-it-all */
+.vsx[data-g="quiz"] .vs-bg {
+  background-image: url(../vs/bg-quiz.webp);
+  background-color: #24135e;
+  background-position: center 72%;
+}
+.vs-stage.quiz {
+  container-type: size;
+  --top: calc(env(safe-area-inset-top,0px) + max(14px, 58px - env(safe-area-inset-top,0px)));
+}
+.vs-host {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 48px;
+  height: min(62cqw, 100cqh - var(--top) - 17cqw - 124px);
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  z-index: 3;
+}
+.vs-host img {
+  height: 100%;
+  max-width: 100%;
+  object-fit: contain;
+  object-position: 50% 100%;
+}
+.vs-qa {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: calc(env(safe-area-inset-top,0px) + 58px);
+  bottom: 46px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+}
+.vs-qa .vs-host {
+  position: static;
+  flex: 1;
+  min-height: 0;
+  margin-top: 21px;
+  height: auto;
+}
+.vs-qa .vs-host img {
+  height: min(100%, 230px);
+}
+.vs-crew {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+.vs-crew button {
+  all: unset;
+  flex: 1;
+  min-width: 0;
+  max-width: 78px;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  cursor: pointer;
+}
+.vs-crew button:disabled {
+  cursor: default;
+}
+.vs-crew .vs-hd {
+  width: min(100%, 60px);
+}
+.vs-crew b {
+  font-size: 16px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vs-crew svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+.vs-crew i {
+  width: 46px;
+  height: 46px;
+  margin: 7px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--s);
+}
+.vs-pan > .vs-crew + .vs-note {
+  text-align: center;
+}
+.vs-where {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: auto;
+}
+.vs-where button {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
+  isolation: isolate;
+  height: 150px;
+  padding: 0 14px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  border-radius: 22px;
+  overflow: hidden;
+  background: #35105c center / cover no-repeat;
+  cursor: pointer;
+  transition: transform .1s ease;
+}
+.vs-where button:active {
+  transform: scale(.97);
+}
+.vs-where button:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(transparent 40%, rgba(20,8,50,.92) 78%);
+}
+.vs-where img {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  z-index: -2;
+}
+.vs-where .w-gym {
+  background-image: url(../vs/bg-gym.webp);
+  background-position: 50% 58%;
+}
+.vs-where .w-gym img {
+  width: 158px;
+  bottom: 52px;
+}
+.vs-where .w-party {
+  background-image: url(../vs/bg-party.webp);
+  background-position: 50% 76%;
+}
+.vs-where .w-party img {
+  width: 150px;
+  bottom: 22px;
+}
+.vs-where b {
+  font: 800 27px/1 var(--display);
+}
+.vs-where small {
+  margin-top: 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.vs-qtop {
+  position: absolute;
+  left: 16px;
+  right: 66px;
+  top: calc(env(safe-area-inset-top,0px) + 17px);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+}
+.vs-qtop > * {
+  padding: 5px 11px 6px;
+  border-radius: 12px;
+  background: #1b1040;
+  font-size: 16px;
+  font-weight: 700;
+}
+.vs-qtop b {
+  background: #e8303f;
+}
+.vs-qq {
+  position: relative;
+  flex: none;
+  margin: 0;
+  min-height: 25cqw;
+  box-sizing: border-box;
+  display: grid;
+  align-items: center;
+  padding: 17px 20px 19px;
+  border-radius: 26px;
+  background: #fff;
+  color: #1b1040;
+  border: 4px solid #1b1040;
+  font: 800 clamp(25px, 8.2cqw, 34px)/1.06 var(--display);
+  text-align: center;
+  text-wrap: balance;
+}
+.vs-qq:before,
+.vs-qq:after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: calc(100% - 1px);
+  border: solid transparent;
+  border-top-color: #1b1040;
+  border-width: 26px 17px 0;
+  margin-left: -17px;
+}
+.vs-qq:after {
+  border-top-color: #fff;
+  border-width: 18px 11px 0;
+  margin-left: -11px;
+}
+.vs-turn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.vs-turn > .vs-hd {
+  width: 52px;
+  flex: none;
+}
+.vs-turn > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.vs-turn > span b {
+  font-size: 21px;
+  line-height: 1.2;
+}
+.vs-turn > span small {
+  font-size: 16px;
+  color: var(--t);
+}
+.vs-turn > i {
+  display: flex;
+  font: 600 16px/1 var(--body);
+  color: var(--t);
+}
+.vs-turn em {
+  position: relative;
+  width: 34px;
+  opacity: .5;
+}
+.vs-turn em + em {
+  margin-left: -5px;
+}
+.vs-turn em .vs-hd {
+  width: 100%;
+}
+.vs-turn em.ok {
+  opacity: 1;
+}
+.vs-turn em.ok:after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  bottom: 1px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid var(--p);
+  background: #35c46d;
+}
+.vs-pan.q {
+  gap: 9px;
+  padding-top: 18px;
+}
+.vs-st.huge.q span {
+  gap: 0;
+}
+.vs-st.huge.q b {
+  font-size: min(80px, (100cqw - 200px)/(var(--n)*.46));
+  line-height: 1;
+  min-height: 76px;
+  display: grid;
+  place-items: center;
+}
+.vs-st.huge.q > button {
+  width: 58px;
+  height: 58px;
+}
+.vs-sl {
+  position: relative;
+  height: 88px;
+  margin: 0 -4px;
+  touch-action: none;
+  cursor: grab;
+}
+.vs-sl .t {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 21px;
+  height: 22px;
+  border-radius: 11px;
+  background: #120836;
+  overflow: hidden;
+}
+.vs-sl .t i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: calc(16px + var(--x,.5)*(100% - 32px));
+  background: var(--c);
+}
+.vs-sl input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  margin: 0;
+  pointer-events: none;
+}
+.vs-sl .k {
+  position: absolute;
+  top: 0;
+  left: calc(30px + var(--x,.5)*(100% - 60px));
+  width: 64px;
+  height: 64px;
+  margin-left: -32px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 4px solid #fff;
+  background: var(--c);
+  box-shadow: 0 4px 0 rgba(8,2,40,.5);
+  display: grid;
+  place-items: center;
+  transition: transform .12s ease;
+}
+.vs-sl.on .k {
+  transform: scale(1.14);
+}
+.vs-sl input:focus-visible ~ .k {
+  outline: 3px solid var(--a);
+  outline-offset: 2px;
+}
+.vs-sl .k .vs-hd {
+  width: 50px;
+  height: 50px;
+}
+.vs-sl small {
+  position: absolute;
+  left: 14px;
+  bottom: 0;
+  font-size: 16px;
+  color: var(--t);
+}
+.vs-sl small:last-child {
+  left: auto;
+  right: 14px;
+}
+.vs-stage.quiz.show {
+  display: flex;
+  flex-direction: column;
+  padding: calc(env(safe-area-inset-top,0px) + 14px) 12px 42px;
+  box-sizing: border-box;
+}
+/* one line per player, as tall as the room allows */
+.vs-lines {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-top: 10px;
+  z-index: 4;
+  display: grid;
+  grid-template-rows: auto repeat(var(--n), minmax(0, 86px));
+  align-content: end;
+  gap: 5px;
+}
+.vs-flag {
+  position: relative;
+  z-index: 6;
+  justify-self: start;
+  left: clamp(66px, 34px + var(--t)*(100cqw - 92px), 100cqw - 90px);
+  transform: translateX(-50%);
+  margin-bottom: 1px;
+}
+.vs-flag b {
+  display: block;
+  padding: 5px 14px 7px;
+  border-radius: 14px;
+  background: #ffc53d;
+  border: 4px solid #1b1040;
+  color: #1b1040;
+  font: 800 30px/1 var(--display);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.vs-lines > u {
+  position: absolute;
+  grid-row: 1 / -1; /* from the number to the last player, wherever they are */
+  top: 34px;
+  bottom: -8px;
+  left: calc(34px + var(--t)*(100% - 68px));
+  width: 8px;
+  margin-left: -4px;
+  border-radius: 4px;
+  background: #ffc53d;
+  box-shadow: 0 0 0 3px #1b1040;
+  z-index: 2;
+}
+.vs-ln {
+  position: relative;
+  container-type: size;
+  border-radius: 18px;
+  background: rgba(24,12,92,.62);
+  transition: background .25s ease;
+}
+.vs-ln > i {
+  position: absolute;
+  top: 50%;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 6px;
+  left: calc(34px + min(var(--x), var(--t))*(100% - 68px));
+  width: calc(max(var(--x) - var(--t), var(--t) - var(--x))*(100% - 68px));
+  background: rgba(255,255,255,.4);
+  opacity: 0;
+}
+.vs-ln > span {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: calc(34px + var(--x)*(100% - 68px));
+  width: min(58px, 100cqh - 4px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+}
+.vs-ln > span .vs-hd {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+}
+.vs-ln > span .w,
+.vs-ln > span .s,
+.vs-ln.yes > span .n,
+.vs-ln.no > span .n {
+  opacity: 0;
+}
+.vs-ln.yes > span .w,
+.vs-ln.no > span .s {
+  opacity: 1;
+}
+.vs-ln p {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  margin: 0;
+  translate: 0 -50%;
+  left: calc(34px + var(--x)*(100% - 68px) + min(58px, 100cqh - 4px)/2 + 7px);
+  padding: 3px 9px 4px;
+  border-radius: 11px;
+  background: #1a0e58;
+  display: grid;
+  white-space: nowrap;
+}
+.vs-ln p.l {
+  left: auto;
+  right: calc(34px + (1 - var(--x))*(100% - 68px) + min(58px, 100cqh - 4px)/2 + 7px);
+  text-align: right;
+}
+.vs-ln p b {
+  font: 800 min(27px, 44cqh)/1 var(--display);
+}
+.vs-ln p small {
+  font-size: min(15px, 29cqh);
+  line-height: 1.15;
+  font-weight: 600;
+  color: #e2dbff;
+}
+.vs-lines.end .vs-ln > i {
+  opacity: 1;
+}
+.vs-ln.yes {
+  background: #1c8a52;
+}
+.vs-ln.no {
+  background: #c22642;
+}
+.vs-ln.yes > i,
+.vs-ln.no > i {
+  background: rgba(255,255,255,.75);
+}
+.vs-new .vs-ln > span {
+  animation: vsLine .6s cubic-bezier(.2,.9,.3,1.1) calc(var(--i)*70ms) both;
+}
+.vs-new .vs-ln p {
+  animation: vsFade .25s ease calc(.45s + var(--i)*70ms) both;
+}
+@keyframes vsLine {
+  from {
+    left: 34px;
+  }
+}
+@keyframes vsFade {
+  from {
+    opacity: 0;
+  }
+}
+.vs-stage.quiz.show .vs-owl {
+  position: relative;
+  inset: auto;
+  flex: none;
+  gap: 9px;
+  margin-right: 54px;
+}
+.vs-stage.quiz.show .vs-owl img {
+  width: 96px;
+  margin-left: -4px;
+}
+/* the question and the answer share the same bubble, so that nothing moves when one becomes the other */
+.vs-stage.quiz.show .vs-owl p {
+  display: grid;
+}
+.vs-owl p > span {
+  grid-area: 1 / 1;
+}
+.vs-owl p > span.h {
+  visibility: hidden;
+}
+/* many players: the name next to the number */
+@container (max-height: 52px) {
+  .vs-ln p {
+    grid-auto-flow: column;
+    align-items: baseline;
+    gap: 6px;
+    padding: 1px 8px 2px;
+  }
+  .vs-ln p b {
+    font-size: min(19px, 62cqh);
+  }
+  .vs-ln p small {
+    font-size: min(14px, 50cqh);
+  }
+}
+.vs-stage.quiz.show.many .vs-owl img {
+  width: 66px;
+}
+.vs-stage.quiz.show.many .vs-owl p {
+  font-size: 16px;
+  padding: 9px 13px 10px;
+}
+.vs-stage.quiz.show .vs-owl p {
+  font-size: 18px;
+}
+.vs-drum {
+  margin: auto !important;
+  text-align: center;
+}
+.vs-stage.quiz.fin {
+  --top: calc(env(safe-area-inset-top,0px) + 58px);
+}
+.vs-stage.fin .vs-tt {
+  z-index: 6;
+}
+.vs-stage.fin .vs-tt h2 {
+  font-size: min(14cqw, 68px);
+  text-wrap: balance;
+}
+.vs-stage.fin .vs-payers {
+  z-index: 3;
+}
+.vs-stage.fin .vs-payers span {
+  width: min(92cqw, (100cqh - var(--top) - 116px)*1.14);
+}
+.vs-stage.fin .vs-payers.n2 span {
+  width: min(66cqw, (100cqh - var(--top) - 116px)*1.14);
+}
+.vs-stage.fin .vs-payers.n3 span {
+  width: 52cqw;
+}
+.vs-rank {
+  display: grid;
+  gap: 4px;
+}
+.vs-rank.two {
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 18px;
+}
+.vs-rank > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.vs-rank .vs-hd {
+  width: 46px;
+  flex: none;
+}
+.vs-rank span {
+  flex: 1;
+  display: grid;
+}
+.vs-rank b {
+  font-size: 18px;
+  line-height: 1.2;
+}
+.vs-rank small {
+  white-space: nowrap;
+  font-size: 15px;
+  color: var(--t);
+}
+.vs-rank strong {
+  font: 800 32px/1 var(--display);
 }
 
 /* questions: who, what, how much */
@@ -22319,6 +22988,70 @@ html.vs-open {
   }
   .vs-s.ask {
     gap: 12px;
+  }
+}
+/* Know-it-all on a short phone */
+@media (max-height: 720px) {
+  .vs-pan.q {
+    gap: 5px;
+    padding-top: 14px;
+  }
+  .vs-pan.q .vs-turn > .vs-hd {
+    width: 44px;
+  }
+  .vs-st.huge.q b {
+    font-size: min(62px, (100cqw - 200px)/(var(--n)*.46));
+    min-height: 58px;
+  }
+  .vs-pan.q .vs-b {
+    min-height: 60px;
+  }
+  .vs-qq {
+    min-height: 0;
+    font-size: clamp(23px, 7.4cqw, 28px);
+    padding: 13px 16px 15px;
+  }
+  .vs-stage.quiz.show .vs-owl img {
+    display: none;
+  }
+  .vs-stage.quiz.show .vs-owl p {
+    margin-top: 0;
+    font-size: 16px;
+    padding: 9px 13px 10px;
+  }
+  .vs-stage.quiz.show .vs-owl p:before {
+    display: none;
+  }
+  .vs-where button {
+    height: 124px;
+  }
+  .vs-where .w-gym img {
+    width: 124px;
+  }
+  .vs-where .w-party img {
+    width: 122px;
+  }
+}
+@media (max-height: 600px) {
+  .vs-qa .vs-host,
+  .vs-qq:before,
+  .vs-qq:after,
+  .vs-stage.quiz.show.many .vs-owl,
+  .vs-where small {
+    display: none;
+  }
+}
+@media (max-width: 374px) {
+  .vs-stage.quiz.show .vs-owl img {
+    width: 66px;
+  }
+  .vs-stage.quiz.show .vs-owl p {
+    font-size: 16px;
+  }
+}
+@media (max-width: 350px) {
+  .vs-rank small {
+    display: none;
   }
 }
 html.rm .vsx,

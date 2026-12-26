@@ -8,7 +8,7 @@ The readable source is in `src/`:
 | `src/index.html` | The page shell: head, icons, loading screen, update banner. It loads `style.css` and `app.js`. |
 | `src/style.css` | All the styles (about 18 000 lines, one rule per block). |
 | `src/app.js` | All the logic (about 22 000 lines). The comment at the top maps where things are. |
-| `vs/*.webp` | The 3D pictures of the Versus games. They load only when Versus is opened; `sw.js` then keeps them for offline. In `src/` they are written `../vs/…`, the build turns that into `vs/…`. |
+| `vs/*.webp` | The 2D pictures of the Versus games (transparent, except the `bg-*` stages). They load only when Versus is opened; `sw.js` then keeps them for offline. In `src/` they are written `../vs/…`, the build turns that into `vs/…`. |
 
 ## Change something
 

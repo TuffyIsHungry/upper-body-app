@@ -9634,7 +9634,8 @@ service cloud.firestore {
      A second page behind the Today tab (S.vs). It takes the exercise you are doing, works out a fair challenge for everybody
      (their own weight, the same number of reps) and plays a game on it. The loser does something sweaty.
      vs*  ...... shared: players, challenge, sets logged into your workout, screens, sounds, sparks
-     VG.* ...... the games: fight, race, bomb, prove (with friends), boss, ghost, dino, devil (alone), and wheel
+     VG.* ...... the games: fight, race, bomb, prove, quiz (with friends), boss, ghost, dino, devil (alone), and wheel
+     The quiz (VS_Q) can be played at a party: body weight penalties, and nothing at all is written down.
      Settings "vs" keeps the friends you typed in, who plays, the results. "aub.vsg" keeps the game being played, so that
      locking the phone between two sets loses nothing. Pictures: vs/*.webp, only loaded when Versus is opened. */
   const VS_DIR = "../vs/"; // the build turns this into "vs/"
@@ -9664,6 +9665,7 @@ service cloud.firestore {
     race: { n: "Zoo race", s: "2 to 6 players", min: 2, max: 6 },
     bomb: { n: "The bomb", s: "2 to 6 players", min: 2, max: 6 },
     prove: { n: "Prove it!", s: "2 to 6 players", min: 2, max: 6 },
+    quiz: { n: "Know-it-all", s: "Guess the number. At the gym or at a party", min: 2, max: 6 },
     boss: { n: "Boss fight", s: "Empty its life bar" },
     ghost: { n: "Your ghost", s: "Beat last time’s you" },
     dino: { n: "Run!", s: "Rest too long, get eaten" },
@@ -9860,21 +9862,21 @@ service cloud.firestore {
       ),
     );
   // the first time you open Versus, every picture is fetched quietly: the gym's basement has no network
-  const VS_SET = "1"; // change it when pictures are added
+  const VS_SET = "2"; // change it when pictures are added
   function vsWarm() {
     if (VX.warm || !navigator.serviceWorker || !navigator.serviceWorker.controller || lsGet("aub.vspics") === VS_SET) return;
     VX.warm = true;
     const x = (L, P) => L.flatMap((a) => P.map((b) => `${a}-${b}`));
     const L = [
-      ...x(["bg"], ["arena", "stadium", "bunker", "table", "jungle", "hell", "gym"]),
-      ...x(["f"], x(VS_AVS, ["guard", "punch", "hit", "win", "ko", "run", "sit", "jump", "plank", "crawl"])),
+      ...x(["bg"], ["arena", "stadium", "bunker", "table", "jungle", "hell", "gym", "quiz", "party"]),
+      ...x(["f"], x(VS_AVS, ["guard", "punch", "hit", "win", "ko", "run", "sit", "jump", "plank", "crawl", "push", "plate", "hand", "flam", "crab", "dance", "low"])),
       ...x(["f"], x(["dev"], ["offer", "win", "ko"])),
       ...x(["h"], x(VS_AVS, ["normal", "smug", "shock", "win", "dizzy", "soot", "panic"])),
       "h-dev-angry",
       ...x(["a"], VS_ANS),
       ...x(["b"], ["calm", "worry", "panic"]),
       ...x(["boss"], x(Object.keys(VS_BOSS), ["smug", "angry", "shock", "dizzy"])),
-      ...["owl", "fish", "boom", "wheel", "hub", "pointer"],
+      ...["owl", "owl-quiz", "fish", "boom", "wheel", "hub", "pointer"],
     ];
     const next = () => {
       const n = L.shift();
@@ -10218,7 +10220,7 @@ service cloud.firestore {
       h += `<p class="vs-rule">${same && !L.ex.bw ? `<b>${VS_R} reps for everyone</b>, each with their own weight. The most clean reps wins.` : "<b>Everyone gets their own number.</b> Whoever beats it by the most wins."}</p>`;
       if (sickNow()) h += '<p class="vs-rule warn">You’re sick today. Be the referee, not the athlete.</p>';
       const o = P.find((p) => !p.me) || { av: "max" };
-      h += `<div class="vs-tiles">${vsTile("fight", vsImg(`f-${P[0].av}-punch`, "l") + vsImg(`f-${o.av}-hit`, "r"))}${vsTile("race", vsImg("a-snail"))}${vsTile("bomb", vsImg("b-worry"))}${vsTile("prove", vsHead(o.av, "smug"))}</div>`;
+      h += `<div class="vs-tiles">${vsTile("fight", vsImg(`f-${P[0].av}-punch`, "l") + vsImg(`f-${o.av}-hit`, "r"))}${vsTile("race", vsImg("a-snail"))}${vsTile("bomb", vsImg("b-worry"))}${vsTile("prove", vsHead(o.av, "smug"))}${vsTile("quiz", vsImg("owl-quiz"))}</div>`;
       h += `<button class="vs-wh" data-act="vsgame" data-v="wheel">${vsImg("wheel")}<span><b>The wheel of regret</b><small>Skip the sport, spin the penalty</small></span></button>`;
       h += vsShame(v);
     }
@@ -10387,13 +10389,13 @@ service cloud.firestore {
     );
   }
   // people you already know first: friends with the app, then the names you typed in before
-  function vsAdd(then) {
+  function vsAdd(then, easy) {
     const v = vsDoc();
     const ids = [
       ...(FBS.list || []).map((f) => f.fid).filter((id) => vsApp(id)),
       ...Object.keys(v.pp).filter((id) => id[0] === "g" && !vsApp(id)),
     ].filter((id) => !v.on.includes(id));
-    const go = (id) => (vsWho(id).ok ? then() : vsClaim(id, then));
+    const go = (id) => (easy || vsWho(id).ok ? then() : vsClaim(id, then)); // the quiz doesn't need to know what they lift
     if (!ids.length) return vsLook("new", go);
     const L = vsLift();
     const P = ids.map((id) => vsWho(id, L));
@@ -10401,7 +10403,7 @@ service cloud.firestore {
       vsShow(
         "ask",
         `<h2 class="vs-q">Who’s the<br>victim?</h2><div class="vs-known">${P.map(
-          (p) => `<button data-v="p" data-a="${escH(p.id)}">${vsHead(p.av, "smug")}<span><b>${escH(p.nm)}</b><small>${p.app ? "Has the app" : p.ok ? vsCh(p, L.ex.bw) : "Played before"}</small></span></button>`,
+          (p) => `<button data-v="p" data-a="${escH(p.id)}">${vsHead(p.av, "smug")}<span><b>${escH(p.nm)}</b><small>${easy ? "Played before" : p.app ? "Has the app" : p.ok ? vsCh(p, L.ex.bw) : "Played before"}</small></span></button>`,
         ).join("")}</div>${vsBtn("new", "Somebody new", "big")}`,
         {
           p(id) {
@@ -10421,13 +10423,14 @@ service cloud.firestore {
   /* ---------- starting a game ---------- */
   function vsStart(g) {
     const L = vsLift();
-    const solo = !["fight", "race", "bomb", "prove", "wheel"].includes(g);
+    const solo = !["fight", "race", "bomb", "prove", "wheel", "quiz"].includes(g);
     const v = vsDoc();
     const ids = solo ? ["me"] : v.on;
     const again = () => vsStart(g);
     if (g !== "wheel") {
-      if (!solo && ids.length < 2) return vsAdd(again);
-      const miss = ids.find((id) => !vsWho(id, L).ok);
+      const easy = g === "quiz";
+      if (!solo && ids.length < 2) return vsAdd(again, easy);
+      const miss = !easy && ids.find((id) => !vsWho(id, L).ok);
       if (miss) return vsClaim(miss, again);
       if (g === "fight" && ids.length > 2 && !S.vsDuel) return vsDuel(again);
     }
@@ -10478,6 +10481,7 @@ service cloud.firestore {
   }
 
   /* ---------- penalties: they spare what you train today ---------- */
+  const vsTimes = (x) => (x > 2 ? `, ${x} times` : x > 1 ? ", twice" : "");
   const VS_PEN = {
     burpee: { n: (x) => vsPl(x, "burpee"), u: "reps", pose: "jump" },
     sit: { n: (x) => `Wall sit, ${x} s`, u: "s", pose: "sit" },
@@ -10485,8 +10489,16 @@ service cloud.firestore {
     plank: { n: (x) => `Plank, ${x} s`, u: "s", pose: "plank" },
     jump: { n: (x) => vsPl(x, "squat jump"), u: "reps", pose: "jump" },
     climb: { n: (x) => vsPl(x, "mountain climber"), u: "reps", pose: "plank" },
-    push: { n: (x) => vsPl(x, "push-up"), u: "reps", pose: "plank" },
-    plate: { n: () => "Plate duty", u: "", pose: "ko" },
+    push: { n: (x) => vsPl(x, "push-up"), u: "reps", pose: "push" },
+    plate: { n: () => "Plate duty", u: "", pose: "plate" },
+    // at home, for the quiz
+    hand: { n: (x) => `Handstand, ${x} tries`, u: "reps", pose: "hand" },
+    flam: { n: (x) => `One leg, eyes closed, ${x} s`, u: "s", pose: "flam" },
+    dance: { n: (x) => `Victory dance, ${x} s`, u: "s", pose: "dance" },
+    crab: { n: (x) => `Crab walk to the kitchen${vsTimes(x)}`, u: "", pose: "crab" },
+    bear: { n: (x) => `Bear crawl around the table${vsTimes(x)}`, u: "", pose: "crawl" },
+    low: { n: (x) => `Stand up without your hands, ${x} times`, u: "reps", pose: "low" },
+    slow: { n: (x) => `One push-up in ${x} seconds`, u: "s", pose: "push" },
     joker: { n: () => "Joker", u: "", pose: "win" },
   };
   // on leg day the legs have done enough: jumps and wall sits become floor work
@@ -10520,12 +10532,13 @@ service cloud.firestore {
     let i = 0;
     let end = 0;
     const show = lo.slice(0, 3);
-    const L = ["bg-gym"].concat(show.map((p) => `f-${p.av}-${D.pose}`)).concat(show.map((p) => `f-${p.av}-win`));
+    const quiz = G.g === "quiz";
+    const L = [G.party ? "bg-party" : "bg-gym"].concat(show.map((p) => `f-${p.av}-${D.pose}`)).concat(show.map((p) => `f-${p.av}-win`));
     vsReady(L).then(() => {
       vsShow(
         "pay",
-        `<div class="vs-stage"><i class="vs-bg"></i><div class="vs-payers n${show.length} p-${D.pose}">${show.map((p) => `<span>${vsImg(`f-${p.av}-${D.pose}`)}</span>`).join("")}</div></div>
-        <div class="vs-pan"><p class="vs-lab">${escH(vsAnd(lo.map(vsNm)))}${lo.length > 1 ? ", all of you" : ""}</p><h2>${vsPenN(pen)}</h2><p class="vs-note">${pen.r || ""}</p>
+        `<div class="vs-stage${G.party ? " party" : ""}"><i class="vs-bg"></i><div class="vs-payers n${show.length} p-${D.pose}">${show.map((p) => `<span>${vsImg(`f-${p.av}-${D.pose}`)}</span>`).join("")}</div></div>
+        <div class="vs-pan"><p class="vs-lab">${escH(vsAnd(lo.map(vsNm)))}${lo.length > 2 ? ", all of you" : lo.length > 1 ? ", both of you" : ""}</p><h2>${vsPenN(pen)}</h2><p class="vs-note">${pen.r || ""}</p>
         ${timed || D.u === "reps" ? `<div class="vs-cnt"><b>${timed ? pen.x : 0}</b><small>${timed ? "seconds" : `of ${pen.x}`}</small></div>` : ""}
         ${timed ? vsBtn("go", "Start the clock", "big") : D.u === "reps" ? vsBtn("one", "One!", "big tall") : vsBtn("ok", "Honour restored", "big")}
         ${vsBtn("ok2", "Already done", "txt")}</div>`,
@@ -10565,9 +10578,9 @@ service cloud.firestore {
       vsStopAll();
       vsShow(
         "pay",
-        `<div class="vs-stage"><i class="vs-bg"></i><div class="vs-payers n${show.length} p-win">${show.map((p) => `<span>${vsImg(`f-${p.av}-win`)}</span>`).join("")}</div></div>
-        <div class="vs-pan"><h2>Honour restored</h2><p class="vs-note">${escH(vsAnd(lo.map(vsNm)))} may walk with ${lo.some((p) => p.me) ? "your" : "their"} ${lo.length > 1 ? "heads" : "head"} up again.</p>${vsBtn("ag", back ? "Play again" : "Spin again", "big")}${vsBtn("x", "Back to the workout", "soft")}</div>`,
-        { ag: back || (() => VG.wheel.go(G)) },
+        `<div class="vs-stage${G.party ? " party" : ""}"><i class="vs-bg"></i><div class="vs-payers n${show.length} p-win">${show.map((p) => `<span>${vsImg(`f-${p.av}-win`)}</span>`).join("")}</div></div>
+        <div class="vs-pan"><h2>Honour restored</h2><p class="vs-note">${escH(vsAnd(lo.map(vsNm)))} may walk with ${lo.some((p) => p.me) ? "your" : "their"} ${lo.length > 1 ? "heads" : "head"} up again.</p>${vsBtn("ag", quiz ? "Next question" : back ? "Play again" : "Spin again", "big")}${quiz ? vsBtn("stop", "Stop here", "soft") : vsBtn("x", "Back to the workout", "soft")}</div>`,
+        { ag: back || (() => VG.wheel.go(G)), stop: () => VG.quiz.end(G) },
         "game",
       );
       VSND.win();
@@ -11228,7 +11241,8 @@ service cloud.firestore {
       return false;
     },
     go(G, lo) {
-      const L = G.ty === "legs" ? VS_SEG_LEGS : VS_SEG;
+      const quiz = G.g === "quiz";
+      const L = G.party ? VS_SEG_HOME : G.ty === "legs" ? VS_SEG_LEGS : VS_SEG;
       let who = lo && lo.length ? lo : G.P.length > 1 ? [G.P[1]] : [G.P[0]];
       let rot = 0;
       let busy = false;
@@ -11263,8 +11277,8 @@ service cloud.firestore {
               $(".vs-spin", VX.s).innerHTML = vsWheel(DN);
               spin(true);
             },
-            pay: () => vsPay(G, who, pen(), G.g === "wheel" ? null : () => vsStart(G.g)),
-            free: () => vsClose(),
+            pay: () => vsPay(G, who, pen(), G.g === "wheel" ? null : quiz ? () => VG.quiz.next(G) : () => vsStart(G.g)),
+            free: () => (quiz ? VG.quiz.next(G) : vsClose()),
             again: () => {
               twice = false;
               $(".vs-spin", VX.s).innerHTML = vsWheel(L);
@@ -11277,7 +11291,7 @@ service cloud.firestore {
         idle();
       });
       let res = null;
-      const pen = () => ({ k: res[3], x: res[4] * (twice ? 2 : 1), r: res[5] });
+      const pen = () => ({ k: res[3], x: res[4] * (twice ? 2 : 1) * (quiz && res[3] !== "joker" ? G.pm : 1), r: res[5] });
       const spin = (dn) => {
         if (busy) return;
         busy = true;
@@ -11322,12 +11336,410 @@ service cloud.firestore {
         } else {
           VSND.win();
           vsParty();
-          vsPan(`<h2>Free as a bird</h2><p class="vs-note">Nothing to pay. Leave now, before somebody asks for a recount.</p>${vsBtn("free", "Run away", "big")}`);
+          vsPan(`<h2>Free as a bird</h2><p class="vs-note">Nothing to pay. Leave now, before somebody asks for a recount.</p>${vsBtn("free", quiz ? "Next question" : "Run away", "big")}`);
         }
       };
     },
   };
 
+
+  /* ---------- 5. Know-it-all: guess the number. At the gym, or at a party where nothing counts ---------- */
+  /* id, question, unit, short form (# = the number), from, to, step, answer, what the owl says after it.
+     Straight scales on purpose: the furthest on the screen is the furthest for real. Checked on 26 Dec 2026, sources in the
+     project folder. Questions that change every year carry their date. */
+  const VS_Q = [
+    // money
+    ["tesla", "How much money did Tesla bring in during 2025?", "billion dollars", "$# bn", 0, 250, 5, 94.8, "$94.8 billion. After paying for everything, 3.8 billion was left. Even the rich have rent."],
+    ["apple", "How much profit does Apple make every second?", "dollars", "$#", 0, 15000, 250, 4190, "About $4,190 a second in its 2026 financial year. It made more during your guess than you did this month."],
+    ["musk", "How much richer did Elon Musk get in 2026?", "billion dollars", "$# bn", 0, 500, 10, 203, "$203 billion by 23 December, says Forbes. That is about 570 million a day, rest days included."],
+    ["davinci", "What did the most expensive painting ever sold cost?", "million dollars", "$# M", 0, 600, 10, 450.3, "$450 million, Leonardo’s Salvator Mundi, 2017. Some experts doubt that he painted all of it."],
+    ["banana", "In 2024, what did somebody pay for a banana taped to a wall?", "million dollars", "$# M", 0, 8, 0.2, 6.2, "$6.2 million. Then the buyer ate it. Most expensive potassium in history."],
+    ["pizza", "In 2010, how many bitcoins did a man pay for two pizzas?", "bitcoins", "#", 0, 12000, 200, 10000, "10,000. No tip."],
+    ["neymar", "How much did Paris pay for Neymar in 2017?", "million euros", "€# M", 0, 400, 10, 222, "€222 million. In 500-euro notes, that is almost half a tonne of paper."],
+    ["friends", "What did each of the six Friends earn per episode, at the end?", "dollars", "$#", 0, 3000000, 50000, 1000000, "One million dollars each, for 22 minutes. Could they BE any richer?"],
+    ["bowl", "What did the priciest 30-second ad cost at the 2026 Super Bowl?", "million dollars", "$# M", 0, 25, 0.5, 10, "$10 million. That is 333,000 dollars a second, to sell crisps."],
+    ["eras", "How much money did Taylor Swift’s Eras Tour take in tickets?", "billion dollars", "$# bn", 0, 6, 0.1, 2.08, "About $2.08 billion in 149 shows. You were in the queue, weren’t you?"],
+    // sweat
+    ["deadlift", "What is the heaviest deadlift ever done?", "kg", "# kg", 300, 700, 10, 511, "511 kg, Raúl Flores, 2026. That is a concert grand piano, lifted without a word of complaint."],
+    ["pushups", "What is the record for push-ups in one hour, chest to the floor?", "push-ups", "#", 0, 3500, 50, 2214, "2,214, Ilja Mazar, 2026. One every 1.6 seconds. Remember that in a minute."],
+    ["pullups", "How many pull-ups is the record in 24 hours?", "pull-ups", "#", 0, 15000, 250, 12345, "12,345, Enrique Zapata, 2026. It looks like a joke password. It is not."],
+    ["plank", "How long is the longest plank ever held?", "hours", "# h", 0, 24, 0.5, 9.65, "9 hours and 38 minutes, Josef Šálek, 2023. You may never complain about 45 seconds again."],
+    ["ronnie", "How many times did Ronnie Coleman win Mr. Olympia?", "times", "#×", 0, 20, 1, 8, "Eight, all in a row. Light weight, baby."],
+    ["marathon", "How many minutes did the fastest marathon ever take?", "minutes", "# min", 100, 180, 2, 119.5, "1:59:30, Sabastian Sawe, London 2026. He was home before most people found their shoes."],
+    ["fours", "How fast can a human run 100 metres on all fours?", "seconds", "# s", 0, 60, 1, 14.55, "14.55 seconds, Ryusei Yonee, 2025. Most people are slower on two legs."],
+    ["bolt", "What was Usain Bolt’s top speed?", "km/h", "# km/h", 20, 70, 1, 44.7, "44.7 km/h. An angry house cat does 48."],
+    ["hotdogs", "How many hot dogs is the record in 10 minutes?", "hot dogs", "#", 0, 100, 2, 76, "76, Joey Chestnut, 2021. With the buns. Without regrets."],
+    ["treadmill", "When did English prisons start punishing people with a treadmill?", "year", "#", 1700, 2000, 5, 1818, "1818. Today people pay monthly for the same thing."],
+    ["fat", "How many calories are in one kilo of body fat?", "kcal", "# kcal", 0, 15000, 250, 7700, "About 7,700. Now you know why it is so loyal."],
+    ["heart", "How many times does your heart beat in a day?", "beats", "#", 0, 300000, 5000, 100000, "About 100,000. And it has never asked for a rest day."],
+    ["bones", "How many bones does an adult have?", "bones", "#", 0, 500, 10, 206, "206. You were born with about 300. Nobody stole them, they grew together."],
+    // animals
+    ["wombat", "How many cube-shaped poops can a wombat make in one night?", "cubes", "#", 0, 300, 5, 100, "Up to 100. Yes, cubes. They don’t roll away, and that is the whole idea."],
+    ["pee", "How long does an elephant pee for?", "seconds", "# s", 0, 180, 3, 21, "About 21 seconds. Same as a cow, same as you. Scientists really measured this."],
+    ["snail", "How far did the fastest racing snail get in two minutes?", "cm", "# cm", 0, 200, 5, 33, "33 cm, a snail called Archie, 1995. He never gave an interview."],
+    ["elephant", "How long is an elephant pregnant?", "months", "# months", 0, 36, 1, 22, "22 months. Then out comes a baby of 100 kilos. Respect."],
+    ["octopus", "How many hearts does an octopus have?", "hearts", "#", 0, 12, 1, 3, "Three. Two of them only work for the gills. Every team has those."],
+    ["chicken", "How long is the longest recorded flight of a chicken?", "seconds", "# s", 0, 90, 2, 13, "13 seconds. Chickens have always been more into leg day."],
+    // food
+    ["chocolate", "How much chocolate does a Swiss person eat in a year?", "kg", "# kg", 0, 40, 1, 10.3, "10.3 kg in 2025. That is a hundred bars. If you didn’t, somebody had yours."],
+    ["cheese", "And how much cheese does a Swiss person eat in a year?", "kg", "# kg", 0, 60, 1, 23.7, "23.7 kg in 2025. The holes are not included."],
+    ["bigmac", "One man has eaten a Big Mac almost every day since 1972. How many is that?", "Big Macs", "#", 0, 50000, 1000, 35000, "Don Gorske ate number 35,000 in March 2025. He is doing fine, thank you."],
+    ["pepper", "How hot is the hottest pepper in the world? A jalapeño has 5,000.", "Scoville", "#", 0, 5000000, 100000, 2690000, "Pepper X, 2.69 million. The man who grew it ate one and felt it for three and a half hours."],
+    ["pumpkin", "How heavy was the heaviest pumpkin ever?", "kg", "# kg", 0, 2500, 50, 1431.5, "1,431 kg, October 2026. That is a family car, but orange."],
+    ["cola", "When was Coca-Cola invented?", "year", "#", 1800, 2000, 5, 1886, "1886, in a pharmacy, against headaches. It is still sold as if it helped."],
+    // sky and planet
+    ["sun", "How many seconds does sunlight need to reach you?", "seconds", "# s", 0, 1800, 30, 499, "About 500, so 8 minutes and 20 seconds. The Sun you see is already old news."],
+    ["lightning", "How hot is a lightning bolt?", "°C", "#°", 0, 50000, 1000, 30000, "About 30,000 °C. Five times the surface of the Sun, for free."],
+    ["earths", "How many Earths fit inside the Sun?", "Earths", "#", 0, 4000000, 50000, 1300000, "About 1.3 million. And you said the squat rack was crowded."],
+    ["venus", "How long is one day on Venus?", "Earth days", "# days", 0, 300, 5, 243, "243 Earth days, longer than its year. Imagine that Monday."],
+    ["mariana", "How deep is the deepest point of the ocean?", "metres", "# m", 0, 20000, 500, 10935, "Almost 11 km. Put Everest in it, and there are still 2 km of water on top."],
+    ["moon", "How far away is the Moon?", "km", "# km", 0, 1000000, 20000, 384400, "384,400 km. All the other planets would just about fit in between."],
+    // history
+    ["guillotine", "When did France use the guillotine for the last time?", "year", "#", 1750, 2000, 5, 1977, "1977. The same year as the first Star Wars."],
+    ["nintendo", "When was Nintendo founded?", "year", "#", 1850, 2000, 5, 1889, "1889. They made playing cards. Mario had to wait almost a century."],
+    ["oxford", "Since when have people been taught at Oxford?", "year", "#", 900, 2000, 20, 1096, "Since 1096. It is older than the Aztec capital. Some of the jokes too."],
+    ["war", "How long was the shortest war in history?", "minutes", "# min", 0, 180, 3, 38, "38 minutes, Britain against Zanzibar, 1896. Some warm-ups take longer."],
+    ["fax", "When was the fax machine patented?", "year", "#", 1800, 2000, 5, 1843, "1843, before the telephone. A samurai could have sent a fax to Abraham Lincoln."],
+    ["email", "When was the first e-mail sent?", "year", "#", 1940, 2010, 2, 1971, "1971. The first spam came in 1978. It took them only seven years."],
+    ["appenzell", "When did the last Swiss canton let women vote?", "year", "#", 1900, 2020, 2, 1990, "1990, Appenzell Innerrhoden. And only because a court told them to."],
+    ["bunkers", "How many bunkers and shelters does Switzerland have?", "bunkers", "#", 0, 600000, 10000, 370000, "More than 370,000. Room for everybody, and for the cheese."],
+    // buildings
+    ["eiffel", "How many steps go up to the top of the Eiffel Tower?", "steps", "#", 0, 4000, 50, 1665, "1,665. There is a lift. It’s for people who won their question."],
+    ["wall", "How long is the Great Wall of China, with all its branches?", "km", "# km", 0, 40000, 1000, 21196, "21,196 km. Halfway around the Earth, and people still got over it."],
+    ["burj", "How many floors does the tallest building in the world have?", "floors", "#", 0, 250, 5, 163, "163, the Burj Khalifa in Dubai. Leg day, if the lift is broken."],
+    // people are strange
+    ["oldest", "How old was the oldest person ever?", "years", "#", 100, 150, 1, 122, "122, Jeanne Calment. She gave up smoking at 117. Never too late."],
+    ["awake", "How long did a 17-year-old stay awake for a school project?", "hours", "# h", 0, 400, 8, 264, "264 hours, eleven days, Randy Gardner, 1963. He passed."],
+    ["hiccups", "How long did the longest hiccups last?", "years", "# years", 0, 90, 2, 68, "68 years, Charles Osborne. It started while he was weighing a pig."],
+    ["shirts", "How many T-shirts did one man wear at the same time?", "T-shirts", "#", 0, 400, 10, 260, "260, Ted Hastings, 2019. Finally the arms he always wanted."],
+    ["ducks", "In 1992 a ship lost a cargo of bath toys. How many went for a swim?", "toys", "#", 0, 50000, 1000, 28800, "28,800. For years, rubber ducks landed on beaches all over the world."],
+    ["kiss", "How long was the longest kiss ever?", "hours", "# h", 0, 100, 2, 58.6, "58 hours and 35 minutes, Thailand, 2013. Then Guinness closed the category, out of worry."],
+    ["fart", "How many times a day does a normal person fart?", "times", "#", 0, 100, 2, 32, "32, measured in 2026 with smart underwear. Before that people were simply asked, and they said 14."],
+    ["tuna", "How far has a frozen tuna been thrown?", "metres", "# m", 0, 80, 2, 37.2, "37.2 metres, Sean Carlin, 1998. He also threw the hammer at the Olympics. The tuna went better."],
+    // small world
+    ["shark", "How many times has Baby Shark been watched on YouTube?", "billion views", "# bn", 0, 25, 0.5, 16.6, "16.6 billion in February 2026. Two for every human. Sorry, it is in your head now."],
+    ["goals", "How many goals were scored at the 2026 World Cup?", "goals", "#", 0, 500, 10, 308, "308 in 104 matches. Almost three each, and none of them by you."],
+    ["medal", "How much real gold is in the gold medal of the 2026 Olympics?", "grams", "# g", 0, 200, 4, 6, "6 grams out of 506. The rest is silver, and a lot of early mornings."],
+    ["lego", "In how many ways can you stick six 2×4 LEGO bricks together?", "million ways", "# M", 0, 1500, 25, 915, "915 million. And you still step on the one that was left."],
+  ];
+  // body weight only, in a living room. x = how many or how long, doubled after two identical answers
+  const VS_HOME = [
+    { k: "push", x: 10, r: "Chest to the carpet. The carpet has seen worse." },
+    { k: "hand", x: 3, r: "Against a wall if you like. Move the glasses first, then the television." },
+    { k: "flam", x: 30, r: "If the other foot touches the floor, the clock starts again." },
+    { k: "burpee", x: 8, r: "The neighbours below say hello." },
+    { k: "dance", x: 20, r: "For the winner, who also picks the song. No filming. All right, a little filming." },
+    { k: "crab", x: 1, r: "And back. Bring something for everyone. Good luck carrying it." },
+    { k: "sit", x: 40, r: "The winner tells you about their week. In detail." },
+    { k: "low", x: 5, r: "Sit cross-legged, then get up. No hands, no knees, no furniture." },
+    { k: "plank", x: 40, r: "Meanwhile the others discuss your answer." },
+    { k: "slow", x: 20, r: "Ten seconds down, ten seconds up. The face is free of charge." },
+    { k: "jump", x: 12, r: "Land like a cat, not like a wardrobe." },
+    { k: "bear", x: 1, r: "On hands and feet, knees off the floor. Growling is optional." },
+  ];
+  const VS_BRAIN = [
+    { k: "push", x: 12, r: "One for every fact you thought you knew." },
+    { k: "burpee", x: 8, r: "Knowledge hurts. This hurts more." },
+    { k: "plank", x: 40, r: "Use the time to read an encyclopaedia." },
+    { k: "jump", x: 12, r: "Blood to the brain. It was about time." },
+    { k: "sit", x: 40, r: "Think about what you said." },
+    { k: "climb", x: 24, r: "Say your wrong answer out loud on every tenth." },
+    { k: "crawl", x: 15, r: "Past the mirror, so that you both see it." },
+  ];
+  const VS_SEG_HOME = [
+    ["Push-ups", "#FF7A2E", "#2A0F00", "push", 12, "Chest to the carpet, ego in the wardrobe."],
+    ["One leg", "#FFD23D", "#231A00", "flam", 30, "If the other foot touches the floor, the clock starts again."],
+    ["Bear crawl", "#35C46D", "#04200F", "bear", 1, "Growling optional. Recommended."],
+    ["Joker", "#F4F6FA", "#1C1626", "joker", 1, "The winner chooses. Choose wisely, there’s always a next question."],
+    ["Handstand", "#3F8CFF", "#03132F", "hand", 3, "Against a wall if you like. Move the glasses first."],
+    ["Dance", "#FF7FAE", "#33081A", "dance", 20, "For the winner, who also picks the song."],
+    ["No hands", "#A182FF", "#180A38", "low", 5, "Sit cross-legged, then get up. No hands, no knees, no furniture."],
+    ["Crab walk", "#4FCBB4", "#03211A", "crab", 1, "And back. Bring something for everyone."],
+  ];
+  const vsQ = (G) => VS_Q.find((q) => q[0] === G.q) || VS_Q[0];
+  const vsQn = (q, v) => (q[2] === "year" ? String(v) : (+(+v).toFixed(2)).toLocaleString("en"));
+  const vsQs = (q, v) => (v ? q[3] : q[3].replace(/ (bn|M)$/, "")).replace("#", vsQn(q, v)); // "$95 bn"
+  const vsQv = (q, i) => q[4] + i * q[6]; // the number behind stop i of the slider
+  const vsQN = (q) => Math.round((q[5] - q[4]) / q[6]);
+  VG.quiz = {
+    start(G) {
+      Object.assign(G, { st: "hi", party: false, m: 1, no: 0, sc: G.P.map(() => 0), paid: G.P.map(() => 0), seed: Math.floor(Math.random() * 99) });
+    },
+    pics: (G) => ["bg-quiz", "owl-quiz", "bg-gym", "bg-party", `f-${G.P[0].av}-push`, `f-${G.P[1].av}-dance`, ...G.P.flatMap((p) => ["normal", "smug", "win", "shock"].map((m) => `h-${p.av}-${m}`))],
+    draw(G) {
+      if (G.st === "ask") return this.ask(G);
+      if (G.st === "show") return this.show(G, true);
+      if (G.st === "end") return this.end(G);
+      const again = () => vsStart("quiz");
+      vsShow(
+        "quiz",
+        `<div class="vs-stage quiz"><div class="vs-bg"></div><div class="vs-tt"><h2>Know-it-all</h2><p>One question, one number.<br>The furthest guess gets sweaty.</p></div><div class="vs-host">${vsImg("owl-quiz")}</div></div>
+        <div class="vs-pan"><div class="vs-crew">${G.P.map((p, i) => `<button data-v="off" data-a="${i}"${p.me || G.P.length < 3 ? " disabled" : ""} aria-label="${p.me ? "You" : `Remove ${escH(p.nm)}`}">${vsHead(p.av, "smug")}<b>${escH(p.nm)}</b></button>`).join("")}${G.P.length < 6 ? `<button data-v="add" class="add" aria-label="Add a friend"><i>${VS_PLU}</i><b>Add</b></button>` : ""}</div>
+        <p class="vs-note">Two identical answers? <b>The next penalty is doubled.</b></p>
+        <div class="vs-where"><button data-v="gym" class="w-gym">${vsImg(`f-${G.P[0].av}-push`)}<b>At the gym</b><small>Between two sets</small></button><button data-v="party" class="w-party">${vsImg(`f-${G.P[1].av}-dance`)}<b>At a party</b><small>Nothing counts</small></button></div></div>`,
+        {
+          gym: () => this.go(G, false),
+          party: () => this.go(G, true),
+          add: () => vsAdd(again, true),
+          off(a) {
+            vsSave((v) => (v.on = v.on.filter((id) => id !== G.P[+a].id)));
+            VSND.tap();
+            again();
+          },
+        },
+        "game",
+      );
+    },
+    go(G, party) {
+      G.party = party;
+      VSND.coin();
+      this.next(G);
+    },
+    // a question nobody has seen on this phone yet; when they're all used up, it starts again
+    next(G) {
+      let seen = [];
+      try {
+        seen = JSON.parse(lsGet("aub.vsq") || "[]");
+      } catch (e) {}
+      let L = VS_Q.filter((q) => !seen.includes(q[0]));
+      if (!L.length) {
+        L = VS_Q.filter((q) => q[0] !== G.q);
+        seen = [];
+      }
+      const q = vsPick(L);
+      lsSet("aub.vsq", JSON.stringify([...seen, q[0]]));
+      Object.assign(G, { st: "ask", q: q[0], a: [], no: G.no + 1, saved: false, lo: null });
+      this.ask(G);
+    },
+    top: (G) => `<div class="vs-qtop"><span>Question ${G.no}</span>${G.m > 1 ? `<b>Penalty ×${G.m}</b>` : ""}</div>`,
+    ask(G) {
+      const q = vsQ(G);
+      vsKeep(G);
+      vsShow(
+        "quiz",
+        `<div class="vs-stage quiz"><div class="vs-bg"></div>${this.top(G)}<div class="vs-qa"><p class="vs-qq">${q[1]}</p><div class="vs-host">${vsImg("owl-quiz")}</div></div></div><div class="vs-pan q"></div>`,
+        { less: () => this.set(G, G.v - 1, true), more: () => this.set(G, G.v + 1, true), ok: () => this.lock(G) },
+        "game",
+      );
+      this.turn(G);
+    },
+    // everybody answers on the same phone, one after the other; the slider always starts in the middle, so it gives nothing away
+    turn(G) {
+      const q = vsQ(G);
+      const N = vsQN(q);
+      const p = G.P[G.a.length];
+      G.v = Math.round(N / 2);
+      vsPan(
+        `<div class="vs-turn">${vsHead(p.av, "smug")}<span><b>${p.me ? "Your guess" : `${escH(p.nm)}, your guess`}</b><small>${G.P.length > 2 ? "The others look away" : `${escH(p.me ? G.P.find((x) => x !== p).nm : "You")} look${p.me ? "s" : ""} away`}</small></span><i>${G.P.length > 4 ? `${G.a.length + 1} of ${G.P.length}` : G.P.map((x, i) => (i === G.a.length ? "" : `<em class="${i < G.a.length ? "ok" : ""}">${vsHead(x.av, "normal")}</em>`)).join("")}</i></div>
+        ${vsStep("q", "", q[2], "huge q")}
+        <div class="vs-sl" style="--c:${VS_AC[p.av]}"><i class="t"><i></i></i><input type="range" min="0" max="${N}" step="1" value="${G.v}" aria-label="Your guess"><span class="k">${vsHead(p.av, "normal")}</span><small>${vsQs(q, q[4])}</small><small>${vsQs(q, q[5])}</small></div>
+        ${vsBtn("ok", "Move the slider", "big")}`,
+      );
+      const b = $('[data-v="ok"]', VX.s);
+      b.disabled = true;
+      const w = $(".vs-sl", VX.s);
+      const inp = $("input", w);
+      const at = (e) => {
+        const r = w.getBoundingClientRect();
+        this.set(G, Math.round(((e.clientX - r.left - 30) / (r.width - 60)) * N), true);
+      };
+      w.addEventListener("pointerdown", (e) => {
+        if (w.setPointerCapture) w.setPointerCapture(e.pointerId);
+        w.classList.add("on");
+        at(e);
+      });
+      w.addEventListener("pointermove", (e) => w.classList.contains("on") && at(e));
+      for (const t of ["pointerup", "pointercancel"]) w.addEventListener(t, () => w.classList.remove("on"));
+      inp.addEventListener("input", () => this.set(G, +inp.value, true));
+      this.set(G, G.v);
+    },
+    set(G, v, mine) {
+      const q = vsQ(G);
+      const N = vsQN(q);
+      const n = Math.min(N, Math.max(0, v));
+      const w = $(".vs-sl", VX.s);
+      if (!w) return;
+      if (mine) {
+        const b = $('[data-v="ok"]', VX.s);
+        b.disabled = false;
+        b.textContent = "Lock it in";
+        if (n !== G.v) VSND.tick(n % 5 === 0);
+      }
+      G.v = n;
+      $("input", w).value = n;
+      $("input", w).setAttribute("aria-valuetext", `${vsQn(q, vsQv(q, n))} ${q[2]}`);
+      w.style.setProperty("--x", n / N);
+      const e = $('[data-st="q"] b', VX.s);
+      const t = vsQn(q, vsQv(q, n));
+      e.textContent = t;
+      e.style.setProperty("--n", Math.max(3, vsQn(q, q[5]).length));
+    },
+    lock(G) {
+      G.a.push(G.v);
+      G.v = null;
+      VSND.stamp();
+      vsAnim($(".vs-host", VX.s), [{ transform: "none" }, { transform: "translateY(-12px) rotate(-3deg)" }, { transform: "none" }], { duration: 300 });
+      if (G.a.length < G.P.length) {
+        vsKeep(G);
+        return this.turn(G);
+      }
+      this.judge(G);
+      this.show(G);
+    },
+    // who was the furthest, who was the closest, and what it costs. Nobody is told before the line has stopped
+    judge(G) {
+      const q = vsQ(G);
+      const d = G.a.map((i) => Math.abs(vsQv(q, i) - q[7]));
+      const eq = (a, b) => Math.abs(a - b) < q[6] * 1e-6;
+      const hi = Math.max(...d);
+      const low = Math.min(...d);
+      const same = G.a.every((x) => x === G.a[0]);
+      const twin = new Set(G.a).size < G.a.length;
+      const hit = Math.round((q[7] - q[4]) / q[6]);
+      const exact = G.a.includes(hit);
+      G.top = G.a.map((_, i) => i).filter((i) => (exact ? G.a[i] === hit : eq(d[i], low)));
+      // on the nose: everybody else pays
+      G.lo = same ? [] : exact ? G.a.map((_, i) => i).filter((i) => G.a[i] !== hit) : G.a.map((_, i) => i).filter((i) => eq(d[i], hi));
+      G.exact = exact;
+      G.twin = twin;
+      for (const i of G.top) G.sc[i] += exact ? 3 : 1;
+      for (const i of G.lo) G.paid[i]++;
+      const L = G.party ? VS_HOME : VS_BRAIN;
+      const x = L[(G.seed + G.no * 5) % L.length];
+      const k = G.party ? x.k : vsSwap(G.ty, x.k);
+      G.pen = { k, x: x.x * G.m, r: x.r };
+      G.pm = G.m;
+      G.m = twin ? Math.min(4, (G.lo.length ? 1 : G.m) * 2) : G.lo.length ? 1 : G.m;
+      G.st = "show";
+    },
+    show(G, quick) {
+      const q = vsQ(G);
+      const N = vsQN(q);
+      const T1 = Math.min(1, Math.max(0, (q[7] - q[4]) / (q[5] - q[4])));
+      vsKeep(G);
+      vsShow(
+        "quiz",
+        `<div class="vs-stage quiz show${G.P.length > 3 ? " many" : ""}"><div class="vs-bg"></div><div class="vs-owl">${vsImg("owl-quiz")}<p><span>${q[1]}</span><span class="h">${q[8]}</span></p></div>
+        <div class="vs-lines" style="--n:${G.P.length};--t:0"><div class="vs-flag"><b>${vsQs(q, q[4])}</b></div>${G.P.map(
+          (p, i) => `<div class="vs-ln" style="--x:${G.a[i] / N};--c:${VS_AC[p.av]};--i:${i}"><i></i><span>${vsHead(p.av, "normal", "n")}${vsHead(p.av, "win", "w")}${vsHead(p.av, "shock", "s")}</span><p class="${G.a[i] / N > 0.5 ? "l" : ""}"><b>${vsQs(q, vsQv(q, G.a[i]))}</b><small>${escH(p.nm)}</small></p></div>`,
+        ).join("")}<u></u></div></div><div class="vs-pan"></div>`,
+        { pay: () => this.pay(G), wheel: () => VG.wheel.go(G, G.lo.map((i) => G.P[i])), next: () => this.next(G), stop: () => this.end(G) },
+        "game",
+      );
+      const box = $(".vs-lines", VX.s);
+      const flag = $(".vs-flag b", VX.s);
+      const stop = (now) => {
+        box.style.setProperty("--t", T1);
+        flag.textContent = vsQs(q, q[7]);
+        box.classList.add("end");
+        box.querySelectorAll(".vs-ln").forEach((e, i) => e.classList.add(G.top.includes(i) ? "yes" : G.lo.includes(i) ? "no" : "so"));
+        VX.s.querySelectorAll(".vs-owl p > span").forEach((e, i) => e.classList.toggle("h", !i));
+        // the numbers step aside for the line, now that this can't tell anybody where it will stop
+        box.querySelectorAll(".vs-ln p").forEach((e, i) => {
+          const x = G.a[i] / N;
+          const W = box.clientWidth;
+          const room = e.offsetWidth + $("span", e.parentNode).offsetWidth / 2 + 12;
+          const c = 34 + x * (W - 68);
+          const left = x < T1 ? c > room : W - c < room;
+          e.classList.toggle("l", left);
+        });
+        if (now) return this.bill(G);
+        VSND.stamp();
+        vsShake(box, 6, 220);
+        vsAnim($(".vs-flag", VX.s), [{ transform: "translateX(-50%) scale(1.35)" }, { transform: "translateX(-50%)" }], { duration: 260 });
+        const r = box.getBoundingClientRect();
+        const o = VX.s.getBoundingClientRect();
+        vsSparks(((r.left - o.left + 34 + T1 * (r.width - 68)) / o.width) * 100, ((r.top - o.top + 22) / o.height) * 100, { n: 26, v: 8 });
+        if (G.exact) vsAfter(120, () => vsSlam("Bullseye!", 1100));
+        else if (G.twin) vsAfter(120, () => vsSlam("Same answer!", 1100));
+        vsAfter(G.exact || G.twin ? 1250 : 650, () => {
+          (G.lo.some((i) => G.P[i].me) && G.lo.length === 1 ? VSND.lose : VSND.win).call(VSND);
+          if (G.exact) vsParty();
+          this.bill(G);
+        });
+      };
+      if (quick || REDUCED) return stop(true);
+      vsPan('<h2 class="vs-drum">And the answer is…</h2>');
+      const ms = 1500 + T1 * 1500;
+      vsAfter(900, () => {
+        const t0 = performance.now();
+        let was = 0;
+        const step = (now) => {
+          if (!VX.el || !box.isConnected) return;
+          const k = Math.min(1, Math.max(0, (now - t0) / ms));
+          const x = T1 * (1 - (1 - k) ** 2.6);
+          const i = Math.round(x * N);
+          box.style.setProperty("--t", x);
+          if (i !== was) {
+            was = i;
+            VSND.tick(i % 2);
+            flag.textContent = vsQs(q, vsQv(q, i));
+          }
+          if (k < 1) requestAnimationFrame(step);
+          else stop();
+        };
+        requestAnimationFrame(step);
+      });
+    },
+    bill(G) {
+      const lo = G.lo.map((i) => G.P[i]);
+      const top = G.top.map((i) => G.P[i]);
+      const two = `<div class="vs-2">${vsBtn("next", "Next question", "txt")}${vsBtn("stop", "Stop here", "txt")}</div>`;
+      const x2 = G.m === 2 ? "doubled" : `×${G.m}`;
+      const dbl = G.twin ? ` <b>Two identical answers: the next penalty is ${x2}.</b>` : "";
+      if (!lo.length) {
+        return vsPan(
+          `<p class="vs-lab">${G.exact ? "All of you, exactly right" : "The same answer"}</p><h2>Great minds<br>think alike</h2><p class="vs-note">Nobody pays now. <b>The next penalty is ${x2}.</b></p>${vsBtn("next", "Next question", "big")}${vsBtn("stop", "Stop here", "txt")}`,
+        );
+      }
+      if (!G.party) {
+        vsDone(G, lo, G.pen);
+        vsKeep(G); // written down once, also when the game is closed and opened again
+      }
+      const who = escH(vsAnd(lo.map(vsNm)));
+      const one = lo.length === 1;
+      const all = lo.length === G.P.length;
+      const me = one && lo[0].me;
+      const t = G.exact
+        ? `${escH(vsAnd(top.map(vsNm)))} nailed it. ${me ? "You pay" : one ? `${who} pays` : "Everyone else pays"}`
+        : all
+          ? "Equally wrong. Everybody pays"
+          : `${who} ${one && !me ? "is" : "are"} the furthest`;
+      vsPan(
+        `<p class="vs-lab">${t}${G.pm > 1 ? `, <b>×${G.pm}</b>` : ""}</p><h2>${vsPenN(G.pen)}</h2><p class="vs-note">${G.pen.r}${dbl}</p><div class="vs-2">${vsBtn("pay", "Pay up", "")}${vsBtn("wheel", "Spin the wheel", "soft")}</div>${two}`,
+      );
+    },
+    pay(G) {
+      vsPay(G, G.lo.map((i) => G.P[i]), G.pen, () => this.next(G));
+    },
+    end(G) {
+      G.st = "end";
+      vsDrop();
+      const hi = Math.max(...G.sc);
+      const W = G.P.filter((_, i) => G.sc[i] === hi);
+      const O = G.P.map((p, i) => ({ p, s: G.sc[i], n: G.paid[i] })).sort((a, b) => b.s - a.s || a.n - b.n);
+      const none = !hi;
+      vsReady(W.slice(0, 3).map((p) => `f-${p.av}-win`)).then(() => {
+        vsShow(
+          "quiz",
+          `<div class="vs-stage quiz fin"><div class="vs-bg"></div><div class="vs-tt"><h2>${none ? "Nobody knows it all" : W.length > 1 ? "A tie at the top" : W[0].me ? "You know it all" : `${escH(W[0].nm)} knows it all`}</h2></div><div class="vs-payers n${Math.min(3, W.length)} p-win">${W.slice(0, 3).map((p) => `<span>${vsImg(`f-${p.av}-win`)}</span>`).join("")}</div></div>
+          <div class="vs-pan"><div class="vs-rank${O.length > 3 ? " two" : ""}">${O.map((x) => `<div>${vsHead(x.p.av, x.s === hi && hi ? "win" : "normal")}<span><b>${escH(x.p.nm)}</b><small>${x.n ? `Paid ${x.n === 1 ? "once" : vsTimes(x.n).slice(2)}` : "Never paid"}</small></span><strong>${x.s}</strong></div>`).join("")}</div>${vsBtn("again", "Play again", "big")}${vsBtn("x", G.party ? "Back to the party" : "Back to the workout", "txt")}</div>`,
+          {
+            again: () => {
+              const H = { ...G, at: Date.now() };
+              this.start(H);
+              this.go(H, G.party);
+            },
+          },
+          "game",
+        );
+        if (hi) {
+          VSND.win();
+          vsParty();
+        }
+      });
+    },
+  };
 
   /* ================= Versus alone: four ways to push yourself ================= */
   // your last session of this exercise, or your own claim when there is none
@@ -18348,6 +18760,11 @@ service cloud.firestore {
           "var(--core)",
           "Versus, just me",
           "Four ways to push yourself: beat a boss, fight the ghost of your last session, outrun a T-rex while you rest, or make a deal with the devil. Your sets go straight into today's workout.",
+        ],
+        [
+          "var(--pull)",
+          "Know-it-all",
+          "The quiz inside Versus. Everybody guesses a number with a slider, the furthest one pays. Two identical answers and the next penalty is doubled. It also works at a party: body-weight penalties only, and nothing goes into your streak or your stats.",
         ],
       ],
     },
