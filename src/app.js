@@ -18,6 +18,7 @@
  *   PN_* ...................... "rest is over" push notification
  *   gar* ...................... Garmin sleep sync
  *   xpParts, levelOf, trophies  points, levels, trophies, physique
+ *   yr*, openYear ............. "Your 2026": the year as five stories, and its picture to share
  *   render, go, onResume ...... drawing the screens, tabs, coming back to the app
  */
 window.__ps = performance.now(); // when the app's code starts: everything before is the phone loading the page
@@ -6384,15 +6385,16 @@ service cloud.firestore {
     }
     return false;
   }
-  // L: try a different list of sick periods (the sick mode sheet previews with it)
-  function streaksCalc(L) {
-    const t = today(),
+  // L: try a different list of sick periods (the sick mode sheet previews with it). y: only that calendar year.
+  function streaksCalc(L, y) {
+    const t = y && today() > y + "-12-31" ? y + "-12-31" : today(),
       SK = L ? (d) => sickIn(L, d) : sickOn;
     const dates = Object.values(S.docs)
       .filter((x) => x && x.date && x.done)
       .map((x) => x.date)
       .sort();
-    const start = [getStart(), dates[0] || t].sort()[0];
+    let start = [getStart(), dates[0] || t].sort()[0];
+    if (y && start < y + "-01-01") start = y + "-01-01";
     // Streak freeze: one missed training day (Mon–Sat) per week is forgiven automatically. Sundays never break a streak.
     const fz = SET().ui.freeze !== false,
       used = new Set(),
@@ -8618,7 +8620,7 @@ service cloud.firestore {
   }
 
   function fxWait(t, e = 0) {
-    if (e < 40 && document.querySelector("#lvfx,.qchest,.trfx")) {
+    if (e < 40 && document.querySelector("#lvfx,.qchest,.trfx,.yrx")) {
       return setTimeout(() => fxWait(t, e + 1), 500);
     }
     t();
@@ -9185,35 +9187,433 @@ service cloud.firestore {
     if (!b) {
       return toast("Couldn't make the card");
     }
-    const F = new File([b], `workout-${t}.png`, {
-      type: "image/png",
-    });
+    await shareFile(new File([b], `workout-${t}.png`, { type: "image/png" }), "Card saved");
+  }
+
+  // the phone's share sheet, or a download where it can't share files
+  async function shareFile(F, msg) {
     try {
-      if (
-        navigator.canShare &&
-        navigator.canShare({
-          files: [F],
-        })
-      ) {
-        await navigator.share({
-          files: [F],
-        });
+      if (navigator.canShare && navigator.canShare({ files: [F] })) {
+        await navigator.share({ files: [F] });
         return;
       }
     } catch (A) {
-      if (A && A.name === "AbortError") {
-        return;
-      }
+      if (A && A.name === "AbortError") return;
     }
     const L = document.createElement("a");
-    L.href = URL.createObjectURL(b);
+    L.href = URL.createObjectURL(F);
     L.download = F.name;
     document.body.appendChild(L);
     L.click();
     L.remove();
     setTimeout(() => URL.revokeObjectURL(L.href), 4e3);
-    toast("Card saved");
+    toast(msg);
   }
+
+  /* ================= your year =================
+     Five full-screen stories about one calendar year, from the log only: workouts, tonnes, the lift that grew the most,
+     the hour you train and a summary card to share. Nothing is stored except "aub.yr" (which card on Today you already
+     opened or hid). Sleep, weight, food and pain are never in it. Short years get weeks or sessions instead of months. */
+  const YR_MIN = 3; // finished workouts a year needs before it gets its stories
+  const YR_WHALE = 100; // tonnes, the same blue whale as the "100 tonnes" trophy
+  const YR_HIPPO = 1.5;
+
+  const YR_ART = {
+    whale: [
+      120,
+      60,
+      '<path d="M84 34c8-2 14-8 16-16-6 0-9-3-11-8 6 0 10 2 13 6 2-5 6-8 12-9 0 7-3 11-8 13 2 18-14 34-44 34C28 54 6 44 6 30 6 16 22 10 40 12c20 2 28 20 44 22z" fill="#0E3A8A"/><path d="M8 36c10 6 30 8 46 6 2 6 6 9 11 11C32 55 12 47 8 36z" fill="#fff" opacity=".45"/><circle cx="24" cy="28" r="2.2" fill="#0B1526"/><path d="M34 8c0-5-3-7-7-7M34 8c0-5 3-7 7-7" fill="none" stroke="#0E3A8A" stroke-width="2.5" stroke-linecap="round"/>',
+    ],
+    hippo: [
+      186,
+      108,
+      '<path d="M26 58c-8 0-12 6-10 13" fill="none" stroke="#6E5F8E" stroke-width="5" stroke-linecap="round"/><rect x="50" y="74" width="20" height="34" rx="7" fill="#6E5F8E"/><rect x="106" y="74" width="20" height="34" rx="7" fill="#6E5F8E"/><path d="M22 60C18 30 48 12 88 12c30 0 48 10 52 30 3 22-6 48-34 50-14 1-44 1-56 0C32 90 24 78 22 60z" fill="#9C8BC0"/><path d="M27 72c10 12 34 13 52 13s38 0 50-12c-6 13-14 18-24 19-14 1-44 1-56 0-10-1-18-9-22-20z" fill="#7F6EA6"/><rect x="30" y="76" width="22" height="32" rx="7" fill="#8A79B0"/><rect x="88" y="78" width="22" height="30" rx="7" fill="#8A79B0"/><path d="M33 108v-4a3 3 0 0 1 6 0v4M42 108v-4a3 3 0 0 1 6 0v4M91 108v-4a3 3 0 0 1 6 0v4M100 108v-4a3 3 0 0 1 6 0v4" fill="#E9E2F6"/><ellipse cx="124" cy="15" rx="6" ry="8" fill="#8A79B0"/><ellipse cx="124" cy="16" rx="3" ry="4.5" fill="#E7A9BE"/><ellipse cx="143" cy="13" rx="6" ry="8" fill="#9C8BC0"/><ellipse cx="143.5" cy="14" rx="3" ry="4.5" fill="#E7A9BE"/><path d="M114 34c2-14 14-19 26-17 9 2 12 9 18 14 8 5 24 6 26 22 2 17-10 25-28 25-22 0-36-8-41-22-2-7-2-15-1-22z" fill="#AC9BCE"/><path d="M183 56c-8 8-28 10-44 5" fill="none" stroke="#5E4F7D" stroke-width="3" stroke-linecap="round"/><path d="M158 63l2 8 5-1 1-7zM172 61l2 7 4-2v-6z" fill="#fff"/><ellipse cx="166" cy="41" rx="3" ry="2.2" fill="#5E4F7D"/><ellipse cx="176" cy="43" rx="2.6" ry="2" fill="#5E4F7D"/><circle cx="138" cy="30" r="5.5" fill="#fff"/><circle cx="139.5" cy="28.5" r="2.9" fill="#241B36"/>',
+    ],
+    owl: [
+      200,
+      210,
+      '<path d="M40 34c12 5 26 9 38 8 14-2 30-2 44 0 12 1 26-3 38-8-2 14-6 22-8 28 10 20 14 40 14 62 0 48-28 74-66 74s-66-26-66-74c0-22 4-42 14-62-2-6-6-14-8-28z" fill="#6B4BB8"/><path d="M100 92c30 0 44 20 44 50 0 34-18 52-44 52s-44-18-44-52c0-30 14-50 44-50z" fill="#C9B4F5"/><path d="M76 128q8 9 16 0M108 128q8 9 16 0M92 146q8 9 16 0M70 148q6 9 14 0M116 148q8 9 14 0M80 166q8 9 16 0M104 166q8 9 16 0" fill="none" stroke="#8C6BD6" stroke-width="4" stroke-linecap="round"/><path d="M46 62c30-14 78-14 108 0v14c-30-14-78-14-108 0z" fill="#FF6A2B"/><path d="M46 67c30-14 78-14 108 0" stroke="#fff" stroke-width="3" fill="none"/><circle cx="74" cy="92" r="27" fill="#fff"/><circle cx="126" cy="92" r="27" fill="#fff"/><circle cx="78" cy="93" r="13" fill="#1B1236"/><circle cx="122" cy="93" r="13" fill="#1B1236"/><circle cx="83" cy="88" r="4.5" fill="#fff"/><circle cx="127" cy="88" r="4.5" fill="#fff"/><path d="M90 106h20l-10 17z" fill="#F2B441"/><path d="M34 116c-16 14-18 44-4 62 10-14 14-38 10-62zM166 116c16 14 18 44 4 62-10-14-14-38-10-62z" fill="#54389A"/><path d="M80 196v10M70 206h20M120 196v10M110 206h20" stroke="#F2B441" stroke-width="7" stroke-linecap="round"/>',
+    ],
+    duck: [
+      146,
+      122,
+      '<path d="M54 98v14M80 98v14" stroke="#F28A2B" stroke-width="6" stroke-linecap="round"/><path d="M46 116h16M72 116h16" stroke="#F28A2B" stroke-width="7" stroke-linecap="round"/><path d="M8 52c10 6 16 6 26 4 14-4 30 2 42-2 6-2 6-10 4-18-4-20 8-32 24-32s26 12 24 30c-1 12-6 18-6 28 0 26-18 42-50 42C34 104 10 88 8 52z" fill="#FFD23D"/><path d="M34 70c16-8 38-4 44 4-6 16-34 18-44-4z" fill="#E8AE1E"/><path d="M124 26l18 5c1 6-6 11-19 9z" fill="#F28A2B"/><circle cx="110" cy="26" r="6" fill="#fff"/><circle cx="112" cy="26" r="3.2" fill="#1C1626"/><path d="M84 12c12-8 32-8 42 2" stroke="#E5303F" stroke-width="7" fill="none" stroke-linecap="round"/>',
+    ],
+    shark: [
+      210,
+      112,
+      '<path d="M92 30C96 14 108 3 122 0c-3 11-1 22 6 32z" fill="#5F7FA3"/><path d="M30 46C20 36 12 22 4 14c12 0 26 8 36 22 26-10 60-14 92-12 34 2 58 12 70 26-12 14-38 24-74 24-34 0-62-8-88-22-8 8-18 18-34 24 4-10 12-22 24-30z" fill="#7597BD"/><path d="M40 52c30 6 56 8 86 8 32 0 58-4 75-11-12 15-38 25-73 25-34 0-62-8-88-22z" fill="#EAF1F8"/><path d="M104 60c-2 10-12 18-24 22 0-8 2-17 8-23z" fill="#5F7FA3"/><path d="M136 34c4 7 4 15 0 22M128 34c4 7 4 15 0 22M120 34c4 7 4 14 0 21" fill="none" stroke="#44607F" stroke-width="2.2" stroke-linecap="round"/><path d="M152 61c12 0 27-3 37-9-6 10-24 16-37 9z" fill="#7A2438"/><path d="M156 61.500l4 5 3.500-6 4 5 3-6.500 4 4.500 2.500-6.500 4 3 2-5" fill="#fff"/><circle cx="166" cy="40" r="4.8" fill="#fff"/><circle cx="167.5" cy="40.5" r="2.7" fill="#10182A"/><path d="M160 34l11 3" stroke="#44607F" stroke-width="2.4" stroke-linecap="round"/><g transform="translate(2 72)"><path d="M8 8c10 8 14 8 24 8h146c10 0 14 0 24-8" fill="none" stroke="#F2B441" stroke-width="10" stroke-linecap="round"/><circle cx="50" cy="29" r="10" fill="#F4F6FA"/><circle cx="50" cy="29" r="4" fill="#7A8698"/><circle cx="160" cy="29" r="10" fill="#F4F6FA"/><circle cx="160" cy="29" r="4" fill="#7A8698"/></g>',
+    ],
+    cat: [
+      100,
+      92,
+      '<path d="M18 44L20 12l22 16zM82 44L80 12 58 28z" fill="#4B5270"/><path d="M23 34l2-14 11 9zM77 34l-2-14-11 9z" fill="#E59BAA"/><path d="M16 52c0-18 14-28 34-28s34 10 34 28-14 30-34 30-34-12-34-30z" fill="#5A6284"/><path d="M50 58c10 0 18 5 18 12s-8 12-18 12-18-5-18-12 8-12 18-12z" fill="#E9ECF2"/><path d="M26 49c3-7 14-7 17 0-3 7-14 7-17 0zM57 49c3-7 14-7 17 0-3 7-14 7-17 0z" fill="#F2D34B"/><path d="M24 48.500c4-7 17-7 21 0zM55 48.500c4-7 17-7 21 0z" fill="#4B5270"/><ellipse cx="35" cy="50.500" rx="2" ry="3" fill="#10131C"/><ellipse cx="66" cy="50.500" rx="2" ry="3" fill="#10131C"/><path d="M46 62h8l-4 5z" fill="#E59BAA"/><path d="M50 67v4M42 75c3 0 6-1 8-4 2 3 5 4 8 4" stroke="#33384A" stroke-width="2.2" stroke-linecap="round" fill="none"/><path d="M30 67l-20-3M30 72l-19 4M70 67l20-3M70 72l19 4" stroke="#fff" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>',
+    ],
+  };
+  const yrArt = (k) =>
+    `<svg viewBox="0 0 ${YR_ART[k][0]} ${YR_ART[k][1]}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${YR_ART[k][2]}</svg>`;
+
+  // the hour you usually start decides your animal: [picture, name, from hour, to hour, when, the joke]
+  const YR_ZOO = [
+    ["duck", "The early duck", 5, 9, "before 9:00", "The early bird was already taken."],
+    ["shark", "The lunch shark", 9, 14, "between 9:00 and 14:00", "Others eat. You circle the lat pulldown."],
+    ["cat", "The siesta cat", 14, 18, "between 14:00 and 18:00", "Cats nap at that hour. You don't."],
+    ["owl", "The night owl", 18, 29, "after 18:00", "The gym lights know you by now."],
+  ];
+
+  // years with enough finished workouts, oldest first
+  function yrList() {
+    return memo("yrl", () => {
+      const n = {};
+      for (const k in S.docs) {
+        const x = S.docs[k];
+        if (x && x.date && x.done) n[x.date.slice(0, 4)] = (n[x.date.slice(0, 4)] || 0) + 1;
+      }
+      return Object.keys(n)
+        .filter((y) => n[y] >= YR_MIN)
+        .sort();
+    });
+  }
+  // from 20 December the year counts as told; before that its stories say "so far"
+  const yrSoFar = (y) => today() < y + "-12-20";
+
+  // the lift whose top weight grew the most, with its bars: months for a long year, else weeks, else sessions
+  function yrLift(y) {
+    let best = null;
+    for (const id in allHistory()) {
+      const ex = EXBY[id];
+      if (!ex || ex.chk || ex.bw) continue;
+      const h = exHistory(id).filter((x) => x.date.slice(0, 4) === y && x.top.w > 0);
+      if (h.length < 3) continue;
+      const from = h[0].top.w;
+      const to = Math.max(...h.map((x) => x.top.w));
+      if (to > from && (!best || to - from > best.to - best.from)) best = { id, ex, h, from, to };
+    }
+    if (!best) return null;
+    const by = (f) => {
+      const m = new Map();
+      for (const x of best.h) m.set(f(x.date), Math.max(m.get(f(x.date)) || 0, x.top.w));
+      return [...m].map(([k, w]) => ({ k, w }));
+    };
+    const mo = by((d) => d.slice(0, 7));
+    const we = by(mondayOf);
+    best.unit = mo.length >= 5 ? "month" : we.length >= 4 ? "week" : "session";
+    best.bars = best.unit === "month" ? mo : best.unit === "week" ? we : by((d) => d);
+    const nm = (k) =>
+      best.unit === "month"
+        ? MNL[+k.slice(5) - 1]
+        : best.unit === "week"
+          ? `The week of ${fDM(k)}`
+          : `The ${fDM(k)} session`;
+    let dip = null;
+    best.bars.forEach((b, i) => {
+      const loss = i ? best.bars[i - 1].w - b.w : 0;
+      if (loss > 0 && (!dip || loss > dip.loss)) dip = { n: nm(b.k), loss };
+    });
+    best.dip = dip && dip.n;
+    return best;
+  }
+
+  function yrStats(y) {
+    return memo("yr|" + y + "|" + today(), () => {
+      const R = { y, wo: 0, t: 0, sets: 0, reps: 0, pr: 0, ms: 0, first: null };
+      const hours = [];
+      const bySets = {};
+      const skips = {};
+      for (const k in S.docs) {
+        const x = S.docs[k];
+        if (!x || !x.date || x.date.slice(0, 4) !== y) continue;
+        if (x.done) {
+          R.wo++;
+          if (!R.first || x.date < R.first) R.first = x.date;
+          if (x.start) hours.push(new Date(x.start).getHours());
+          for (const i of x.skip || []) {
+            const ex = slotEx(x.date, i, x);
+            if (ex) skips[ex.id] = (skips[ex.id] || 0) + 1;
+          }
+        }
+        for (const s in x.ex || {})
+          for (const q of x.ex[s] || []) {
+            if (!q || !q.ok) continue;
+            const id = s.split("@")[0];
+            R.sets++;
+            R.reps += q.r || 0;
+            if (q.w > 0) R.t += (q.w * (q.r || 0)) / 1e3;
+            if (q.pr) R.pr++;
+            if (EXBY[id] && !EXBY[id].chk) bySets[id] = (bySets[id] || 0) + 1;
+          }
+      }
+      for (const w of workoutTimes()) if (w.d.slice(0, 4) === y) R.ms += w.ms;
+      const most = (o, min) => {
+        const id = Object.keys(o).sort((a, b) => o[b] - o[a])[0];
+        return id && o[id] >= min && EXBY[id] ? id : null;
+      };
+      R.fav = most(bySets, 1);
+      R.meh = most(skips, 2);
+      if (R.meh === R.fav) R.meh = null;
+      R.best = streaksCalc(null, y).best;
+      R.lift = yrLift(y);
+      if (hours.length >= YR_MIN) {
+        const share = YR_ZOO.map((z) => hours.filter((h) => (h < 5 ? h + 24 : h) >= z[2] && (h < 5 ? h + 24 : h) < z[3]).length);
+        const i = share.indexOf(Math.max(...share));
+        const pc = Math.round((share[i] / hours.length) * 100);
+        const z = YR_ZOO[i];
+        R.zoo =
+          pc >= 40
+            ? { a: z[0], n: z[1], s: `${pc}% of your workouts started ${z[4]}.`, j: z[5] }
+            : { a: "hippo", n: "The wild hippo", s: "Morning, noon, night: you train at any hour.", j: "Nobody can predict a hippo." };
+      }
+      return R;
+    });
+  }
+
+  const yrT = (t) => (t < 10 ? kg(Math.round(t * 10) / 10) : Math.round(t).toLocaleString("en"));
+  const yrRows = (R) =>
+    [
+      ["Workouts", R.wo],
+      ["Lifted", R.t >= 0.1 ? yrT(R.t) + " t" : ""],
+      ["Time", R.ms ? (R.ms < 36e5 ? fMin(R.ms) : Math.round(R.ms / 36e5) + " h") : ""],
+      ["Records", R.pr || ""],
+      ["Best streak", R.best > 1 ? R.best + " days" : ""],
+      ["Favourite", R.fav ? liftName(R.fav) : ""],
+      ["Least favourite", R.meh ? liftName(R.meh) : ""],
+    ].filter((r) => r[1]);
+
+  // tonnes as animals: hippos for a start, blue whales from 100 t
+  function yrHerd(t) {
+    if (t >= YR_WHALE) {
+      const n = t / YR_WHALE;
+      const s = n < 10 ? kg(Math.round(n * 10) / 10) : String(Math.round(n));
+      const full = Math.min(24, Math.floor(+s));
+      const part = full < 24 ? +s - full : 0;
+      const cols = full + (part ? 1 : 0) > 12 ? 4 : full + (part ? 1 : 0) > 4 ? 3 : 2;
+      return {
+        h: `<div class="yr-herd" style="--n:${cols}">${`<span>${yrArt("whale")}</span>`.repeat(full)}${part ? `<span style="clip-path:inset(0 ${Math.round((1 - part) * 100)}% 0 0)">${yrArt("whale")}</span>` : ""}</div>`,
+        txt: +s === 1 ? "That's a whole blue whale." : `That's ${s} blue whales.`,
+        j: +s === 1 ? "It never saw it coming." : "None of them saw it coming.",
+      };
+    }
+    const n = Math.round(t / YR_HIPPO);
+    if (!n) return null;
+    return {
+      h: `<div class="yr-herd" style="--n:${n > 30 ? 8 : n > 12 ? 6 : n > 4 ? 4 : 2}">${`<span>${yrArt("hippo")}</span>`.repeat(n)}</div>`,
+      txt: n === 1 ? "That's one hippo." : `That's ${n} hippos.`,
+      j: n === 1 ? "It would like to be put down now." : "They'd like to be put down now.",
+    };
+  }
+
+  // the stories: background, text colour, HTML
+  function yrSlides(R) {
+    // a headline as large as its length allows (w = room, max = cap, both in % of the width)
+    const big = (t, w, max, html = t) =>
+      `<div class="yr-big" style="--w:${Math.min(max, w / t.length).toFixed(1)}">${html}</div>`;
+    const L = [];
+    L.push([
+      "#FF6A2B",
+      "#1C0A00",
+      `<p>Your year in the gym${yrSoFar(R.y) ? ", so far" : ""}</p><div class="yr-yy" aria-label="${R.y}">${`<b aria-hidden="true">${R.y}</b>`.repeat(3)}</div><p class="yr-l">${R.wo} workouts since ${fDM(R.first)}.<br>Tap to see how heavy it was.</p>`,
+    ]);
+    const herd = yrHerd(R.t);
+    const num = herd ? yrT(R.t) : R.reps.toLocaleString("en");
+    L.push([
+      "#7FB4FF",
+      "#071B40",
+      `<p>You ${herd ? "lifted" : "did"}</p><div>${big(num, 200, 46, `<span data-up="${num}">${num}</span>`)}<div class="yr-big" style="--w:21">${herd ? (yrT(R.t) === "1" ? "tonne" : "tonnes") : "reps"}</div></div>${herd ? herd.h : ""}<p class="yr-l">${herd ? `${herd.txt}<br>${herd.j}` : "Each one counted. We counted them."}</p>`,
+    ]);
+    const l = R.lift;
+    if (l) {
+      const lo = Math.min(...l.bars.map((b) => b.w));
+      const hi = l.to;
+      const top = l.bars.findIndex((b) => b.w === hi);
+      L.push([
+        "#F8C64B",
+        "#1B1200",
+        `<p>${escH(l.ex.n.split(" (")[0])}, ${l.unit} by ${l.unit}</p><div>${big(`+${kg(l.to - l.from)} kg`, 205, 36)}<p class="yr-sub">From ${kg(l.from)} to ${kg(l.to)} kg</p></div><div class="yr-bars" role="img" aria-label="Heaviest set per ${l.unit}: ${l.bars.map((b) => kg(b.w)).join(", ")} kg">${l.bars
+          .map(
+            (b, i) =>
+              `<i class="${i === top ? "yr-hi" : ""}" style="--h:${(30 + 70 * ((b.w - lo) / (hi - lo))).toFixed(1)}%;--d:${(i * 0.04).toFixed(2)}s"></i>`,
+          )
+          .join("")}</div><p class="yr-l">${l.dip ? `${l.dip} was a dip.<br>We don't talk about it.` : "Not a single step back.<br>Suspicious, but impressive."}</p>`,
+      ]);
+    }
+    const z = R.zoo;
+    if (z)
+      L.push([
+        "#24154D",
+        "#F1EAFF",
+        `<div><p>Your gym animal is</p>${big(z.n, 290, 23)}</div><div class="yr-pet">${yrArt(z.a)}</div><p class="yr-l">${z.s}<br>${z.j}</p>`,
+      ]);
+    L.push([
+      "#141A2D",
+      "#EEF1F6",
+      `${big("My " + R.y, 200, 28)}<dl class="yr-rows">${yrRows(R)
+        .map(([a, b]) => `<div><dt>${a}</dt><dd>${escH(String(b))}</dd></div>`)
+        .join("")}</dl><button class="yr-go">Share my year</button>`,
+    ]);
+    return L;
+  }
+
+  // the picture you share: 1080 × 1350, drawn on this phone
+  async function yrCard(R) {
+    const cv = document.createElement("canvas");
+    const W = (cv.width = 1080);
+    const H = (cv.height = 1350);
+    const c = cv.getContext("2d");
+    const f = getComputedStyle(document.documentElement).getPropertyValue("--display").trim() || "sans-serif";
+    const it = trackOn() ? "italic " : "";
+    try {
+      await document.fonts.ready;
+    } catch {}
+    c.fillStyle = "#141A2D";
+    c.fillRect(0, 0, W, H);
+    c.fillStyle = "#FF6A2B";
+    c.fillRect(0, 0, W, 430);
+    c.fillStyle = "#1C0A00";
+    c.font = `700 44px ${f}`;
+    c.fillText(yrSoFar(R.y) ? "My year in the gym, so far" : "My year in the gym", 72, 104);
+    c.font = `${it}900 330px ${f}`;
+    c.fillText(R.y, 60, 372, 560);
+    const pet = yrArt(R.zoo ? R.zoo.a : "hippo");
+    const [pw, ph] = YR_ART[R.zoo ? R.zoo.a : "hippo"];
+    const img = new Image();
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(pet.replace("<svg ", `<svg width="${pw * 4}" height="${ph * 4}" `));
+    try {
+      await img.decode();
+      const k = Math.min(370 / pw, 330 / ph);
+      c.drawImage(img, 1020 - pw * k, 430 - ph * k + (ph > 150 ? 6 : -24), pw * k, ph * k);
+    } catch {}
+    const rows = yrRows(R);
+    const step = Math.min(124, 720 / rows.length);
+    rows.forEach(([a, b], i) => {
+      const y = 440 + step * (i + 1);
+      c.fillStyle = "#EEF1F6";
+      c.textAlign = "right";
+      c.font = `${it}800 72px ${f}`;
+      c.fillText(String(b), 1008, y - step * 0.26, 600);
+      c.textAlign = "left";
+      c.fillStyle = "#C9D0DD";
+      c.font = `600 44px ${f}`;
+      c.fillText(a, 72, y - step * 0.3);
+      c.fillStyle = "rgba(238,241,246,.2)";
+      c.fillRect(72, y, 936, 3);
+    });
+    const herd = yrHerd(R.t);
+    c.fillStyle = "#FF9A6B";
+    c.font = `700 50px ${f}`;
+    c.fillText(herd ? `${herd.txt} ${herd.j}` : `${R.reps.toLocaleString("en")} reps, all counted.`, 72, 1270, 936);
+    const b = await new Promise((r) => cv.toBlob(r, "image/png"));
+    return b ? new File([b], `my-${R.y}.png`, { type: "image/png" }) : null;
+  }
+
+  function openYear(y) {
+    if (!yrList().includes(y)) return;
+    const R = yrStats(y);
+    const L = yrSlides(R);
+    const back = document.activeElement;
+    const el = document.createElement("div");
+    let i = -1;
+    let card = null;
+    let raf = 0;
+    $("#yrx")?.remove();
+    el.id = "yrx";
+    el.className = "yrx";
+    el.tabIndex = -1;
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-label", `Your ${y}`);
+    el.innerHTML = `<div class="yr-in"><div class="yr-seg" aria-hidden="true">${"<i></i>".repeat(L.length)}</div><div class="yr-s" aria-live="polite"></div>
+      <button class="yr-nav p" aria-label="Previous story"></button><button class="yr-nav n" aria-label="Next story"></button>
+      <button class="yr-x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
+    const size = () => {
+      el.style.setProperty("--u", Math.min(innerWidth, 480) / 100 + "px");
+      el.style.setProperty("--v", innerHeight / 100 + "px");
+    };
+    // headlines are sized by letter count; this catches the ones that still don't fit (other font, narrow phone)
+    const fit = () =>
+      el.querySelectorAll(".yr-big").forEach((x) => {
+        const over = x.scrollWidth / x.clientWidth;
+        if (over > 1) x.style.setProperty("--w", (+x.style.getPropertyValue("--w") / over).toFixed(1));
+      });
+    const show = (n) => {
+      if (n < 0 || n >= L.length || n === i) return;
+      i = n;
+      cancelAnimationFrame(raf);
+      const [bg, fg, h] = L[i];
+      el.style.background = bg;
+      el.style.color = fg;
+      el.classList.toggle("last", i === L.length - 1);
+      $(".yr-s", el).innerHTML = h;
+      fit();
+      [...$(".yr-seg", el).children].forEach((x, k) => x.classList.toggle("on", k <= i));
+      $(".yr-nav.p", el).hidden = !i;
+      $(".yr-nav.n", el).hidden = i === L.length - 1;
+      if (i === L.length - 1 && !card) card = yrCard(R).catch(() => null);
+      const up = $("[data-up]", el);
+      if (up && !REDUCED) {
+        const to = up.dataset.up;
+        const v = +to.replace(/,/g, "");
+        const t0 = performance.now();
+        const tick = (t) => {
+          const p = Math.min(1, Math.max(0, (t - t0) / 900));
+          up.textContent = p < 1 ? yrT(v * (1 - (1 - p) ** 3)) : to;
+          if (p < 1) raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    const close = () => {
+      cancelAnimationFrame(raf);
+      removeEventListener("resize", size);
+      document.removeEventListener("keydown", key, true);
+      el.classList.add("out");
+      setTimeout(() => el.remove(), REDUCED ? 0 : 220);
+      if (back && back.isConnected) back.focus({ preventScroll: true });
+      if (S.tab === "today") softRender();
+    };
+    const key = (e) => {
+      if (e.key === "Escape") close();
+      else if (e.key === "ArrowRight") show(i + 1);
+      else if (e.key === "ArrowLeft") show(i - 1);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    el.addEventListener("click", async (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.classList.contains("yr-x")) return close();
+      if (b.classList.contains("p")) return show(i - 1);
+      if (b.classList.contains("n")) return show(i + 1);
+      const F = await card;
+      if (!F) {
+        card = null;
+        return toast("Couldn't make the picture");
+      }
+      shareFile(F, "Picture saved");
+    });
+    addEventListener("resize", size);
+    document.addEventListener("keydown", key, true);
+    size();
+    document.body.appendChild(el);
+    show(0);
+    el.focus({ preventScroll: true });
+    yrSeen(y);
+  }
+
+  // the card on Today: 20 Dec to 15 Jan, until you open or hide it; once more in January, when the year is complete
+  const yrKey = (y) => y + (today() > y + "-12-31" ? "f" : "p");
+  function yrSeen(y) {
+    lsSet("aub.yr", yrKey(y));
+  }
+  function yrToday() {
+    const t = today();
+    const md = t.slice(5);
+    const y = md >= "12-20" ? t.slice(0, 4) : md <= "01-15" ? String(+t.slice(0, 4) - 1) : "";
+    if (!y || !yrList().includes(y) || lsGet("aub.yr") === yrKey(y) || liveNow(t) || sickNow()) return "";
+    return `<div class="yr-c">${yrBtn(y)}<button class="yr-h" data-act="yrhide" data-v="${y}" aria-label="Hide">${'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>'}</button></div>`;
+  }
+  const yrBtn = (y) =>
+    `<button class="yr-b" data-act="yropen" data-v="${y}"><span><b>Your ${y}${yrSoFar(y) ? " so far" : ""}</b><small>${yrStats(y).wo} workouts, one very tired hippo</small></span>${yrArt("hippo")}</button>`;
 
   const TR_IC = {
     dumb: '<path d="M6 8v8M18 8v8M3.5 10v4M20.5 10v4M6 12h12"/>',
@@ -12676,6 +13076,7 @@ service cloud.firestore {
         c2 +=
           '<section class="card ds-safari small"><b>This is Safari, not your app.</b> Data here is separate from the app on your home screen. Open the app from your home screen to see your workouts.</section>';
       }
+      c2 += yrToday();
       if (!(notTiles() && !wk.rest)) {
         c2 += sickNow() && !isDone(t) ? "" : coachCard();
       }
@@ -14949,9 +15350,20 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-26e";
+  const APP_VER = "2026-12-26f";
 
   const NEWS = [
+    {
+      v: "2026-12-26f",
+      d: "26 Dec",
+      items: [
+        [
+          "var(--push)",
+          "Your 2026",
+          "Five short stories about your year: how much you lifted (in animals), the lift that grew the most, and your gym animal. Open them from Today or Progress, then share the last one as a picture.",
+        ],
+      ],
+    },
     {
       v: "2026-12-26e",
       d: "26 Dec",
@@ -18126,6 +18538,11 @@ service cloud.firestore {
     if (S.pdet === "phy") {
       setTimeout(() => phyGrow(view), 60);
     }
+    l += yrList()
+      .slice(-2)
+      .reverse()
+      .map((y) => `<div class="yr-c">${yrBtn(y)}</div>`)
+      .join("");
     l += `<div class="ptiles">${H.map(($) => $ + (S.pdet && $.includes(`data-v="${S.pdet}"`) ? `<div class="pdet" id="pdet">${FOLD_FN[S.pdet]()}</div>` : "")).join("")}</div>`;
     return l;
   }
@@ -20779,6 +21196,14 @@ service cloud.firestore {
     }
     if (a === "pfold") {
       return togglePFold(b);
+    }
+    if (a === "yropen") {
+      return openYear(b.dataset.v);
+    }
+    if (a === "yrhide") {
+      yrSeen(b.dataset.v);
+      toast("It stays in Progress");
+      return softRender();
     }
     if (a === "ptile") {
       return togglePdet(b.dataset.v);
