@@ -18678,6 +18678,15 @@ html .fxv .fx-go.chk {
   color: var(--muted);
 }
 
+/* extra rest: small, under the boxes */
+.fx-xr b {
+  color: var(--fg);
+}
+
+.fx-xr+p {
+  margin-top: 4px;
+}
+
 .fx-sts {
   display: flex;
   flex-direction: column;
@@ -18846,11 +18855,6 @@ html .fxv .fx-go.chk {
   border-radius: 34px 34px 0 0;
   background: var(--bgp);
   box-shadow: 0 100px 0 var(--bgp); /* goes on past the bottom edge, whatever the phone does there */
-  transition: background .4s,box-shadow .4s;
-}
-
-.fx-panel.over {
-  --bgp:color-mix(in srgb,var(--c) 56%,var(--bg));
 }
 
 .fx-ph {
@@ -19101,6 +19105,23 @@ html .fxv .fx-go.chk {
 
 /* short phones */
 @media (max-height:700px) {
+  .fx-mid .fx-xr+p {
+    display: none;
+  }
+
+  .fx-mid {
+    gap: 14px;
+    padding-top: 18px;
+  }
+
+  .fx-top .fx-bx {
+    margin-top: 12px;
+  }
+
+  .fx-top p {
+    margin-top: 10px;
+  }
+
   .fx-names {
     margin: 10px 0;
   }
@@ -19139,6 +19160,17 @@ html .fxv .fx-go.chk {
 
   .fx-top .fx-bx {
     margin-top: 10px;
+  }
+
+  .fx-top .fx-bx i {
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+  }
+
+  .fx-top p {
+    margin-top: 8px;
+    min-height: 0;
   }
 
   .fx-warm button {
