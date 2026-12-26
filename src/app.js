@@ -13219,16 +13219,25 @@ service cloud.firestore {
       <div class="fx-wf"><button class="fx-go" data-act="wu" data-v="${it.k}">${IC.check}Warm-up done</button><button class="linkb" data-act="fxwskip" data-v="${it.k}">Skip it</button></div></div>`;
   }
 
+  const fxLeft = (n) => (n > 0 ? `<b class="num">${n}</b> set${n === 1 ? "" : "s"} left` : "All sets done");
+
+  // your level, with the same badge, bar and frame as in the top bar
+  function fxLevel() {
+    const v = levelNow();
+    const e = cosmPick(FRAMES, SET().frame);
+    return `<button class="lvl-btn${e && e !== "none" ? " fr-" + e : ""}" data-act="lvl" style="--t:${v.col}" aria-label="Level ${v.L}, ${v.name}. ${v.need - v.into} points to the next level">${lvlBadge(v, 40)}<i class="lvl-pb"><i style="width:${((v.into / v.need) * 100).toFixed(1)}%"></i></i></button>`;
+  }
+
   function fxHead(d, live) {
     const c = counts(d);
     const left = live
-      ? `<div class="fx-clk"><b class="num" id="fx-clock">${fmtDur(sessionMs(dayDoc(d)) || 0)}</b><span id="fx-n">${c.ok} of ${c.tot} sets</span></div>`
+      ? `<div class="fx-clk"><b class="num" id="fx-clock">${fmtDur(sessionMs(dayDoc(d)) || 0)}</b><span id="fx-n">${fxLeft(c.tot - c.ok)}</span></div>`
       : `<div class="fx-clk"><b>${fShort(d)}</b></div>`;
     const more =
       live && !isDone(d)
         ? `<button class="fx-b" data-act="fxmenu" aria-label="More: undo, swap, skip, finish">${IC_MORE}</button>`
         : "";
-    return `<header class="fx-h">${left}<div class="fx-hb">${more}<button class="fx-b on" data-act="focus" aria-pressed="true" aria-label="Turn focus mode off">${FX_IC.focus}</button></div></header>${live ? `<div class="fx-bar"><i style="width:${c.tot ? ((c.ok / c.tot) * 100).toFixed(1) : 0}%"></i></div>` : ""}`;
+    return `<header class="fx-h">${left}<div class="fx-hb">${fxLevel()}${more}<button class="fx-b on" data-act="focus" aria-pressed="true" aria-label="Turn focus mode off">${FX_IC.focus}</button></div></header>${live ? `<div class="fx-bar"><i style="width:${c.tot ? ((c.ok / c.tot) * 100).toFixed(1) : 0}%"></i></div>` : ""}`;
   }
 
   function fxNames(d, cur) {
@@ -13238,7 +13247,13 @@ service cloud.firestore {
       const done = !fxOpen(d, it);
       const f = done ? feelEx(doc, it.k) : 0;
       const on = cur && it.k === cur.k;
-      const tag = f === 1 || f === 3 ? `<em class="${f === 1 ? "fe-w" : "fe-s"}">${FEEL[f]}</em>` : "";
+      const ok = okSetsOf(doc, it.k).length;
+      const left = setsFor(d, it.ex, it.k) - ok;
+      const tag = done
+        ? f === 1 || f === 3
+          ? `<em class="${f === 1 ? "fe-w" : "fe-s"}">${FEEL[f]}</em>`
+          : ""
+        : `<em class="num">${ok ? `${left} left` : `${left} set${left === 1 ? "" : "s"}`}</em>`;
       return `<li><button class="${on ? "on" : ""}${done ? " done" : ""}" data-act="fxpick" data-v="${it.k}"${on ? ' aria-current="true"' : ""}${done ? " disabled" : ""}><i>${done ? IC.check : ""}</i><span>${fxName(it)}</span>${tag}</button></li>`;
     });
     return `<ul class="fx-names" style="--n:${rows.length}">${rows.join("")}</ul>`;
@@ -13310,7 +13325,7 @@ service cloud.firestore {
     const st = arr[j] || {};
     const segs = Array.from({ length: n }, (_, i) => `<i class="${arr[i] && arr[i].ok ? "on" : i === j ? "nx" : ""}"></i>`);
     const line = fxLine(d, it);
-    const top = `<div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1><div class="fx-seg" role="img" aria-label="Set ${j + 1} of ${n}">${segs.join("")}</div><p>${line}</p></div>`;
+    const top = `<div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1><div class="fx-seg" role="img" aria-label="Set ${j + 1} of ${n}">${segs.join("")}</div><p class="fx-left">${n - j > 1 ? `${fxLeft(n - j)}` : "<b>Last set</b>"}</p>${line ? `<p>${line}</p>` : ""}</div>`;
     let mid;
     let btn = `<button class="fx-go chk" data-act="chk">${IC.check}Done</button>`;
     if (holdOf(ex)) {
@@ -13412,8 +13427,28 @@ service cloud.firestore {
     H.toggle("fx-live", on && ["warm", "set", "rest", "end"].includes(S.fxM));
     const b = $("#fxbtn");
     if (b) b.hidden = !(S.tab === "today" && S.sel === wkDay());
-    if (on) view.querySelectorAll(".fx-num input").forEach(fxPaint);
+    if (!on) return;
+    view.querySelectorAll(".fx-num input").forEach(fxPaint);
+    // a long list opens on the exercise you're at
+    const l = view.querySelector(".fx-names");
+    const cur = l && l.querySelector(".on");
+    if (cur && l.scrollHeight > l.clientHeight) {
+      l.scrollTop += cur.getBoundingClientRect().top - l.getBoundingClientRect().top - (l.clientHeight - cur.offsetHeight) / 2;
+    }
   }
+
+  // the screen always fits the phone, so it never moves under your finger; only a long list scrolls, inside itself
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      const v = e.target.closest && e.target.closest(".fxv");
+      if (!v || !e.cancelable) return;
+      for (let n = e.target; n !== v; n = n.parentElement)
+        if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return;
+      e.preventDefault();
+    },
+    { passive: false },
+  );
 
   // the size of a big number, and the little badge that says how far it is from last time
   function fxPaint(inp) {
@@ -15315,17 +15350,33 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-26d";
+  const APP_VER = "2026-12-26f";
 
   const NEWS = [
     {
-      v: "2026-12-26d",
+      v: "2026-12-26f",
       d: "26 Dec",
       items: [
         [
           "var(--push)",
           "Your 2026",
           "Five short stories about your year: how much you lifted (in animals), the lift that grew the most, and your gym animal. Open them from Today or Progress, then share the last one as a picture.",
+        ],
+      ],
+    },
+    {
+      v: "2026-12-26e",
+      d: "26 Dec",
+      items: [
+        [
+          "var(--pull)",
+          "Focus mode fits your phone",
+          "No more empty space at the top or under the rest timer, and the screen stays still when you swipe. Your level is at the top: tap it to see your points.",
+        ],
+        [
+          "var(--good)",
+          "Sets left",
+          "Focus mode now tells you how many sets are left, for the exercise and for the whole workout.",
         ],
       ],
     },
