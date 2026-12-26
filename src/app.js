@@ -13221,6 +13221,12 @@ service cloud.firestore {
 
   const fxLeft = (n) => (n > 0 ? `<b class="num">${n}</b> set${n === 1 ? "" : "s"} left` : "All sets done");
 
+  // one little box per set: ticked, the one to do now, still to come
+  function fxBoxes(ok, n) {
+    const b = Array.from({ length: n }, (_, i) => `<i class="${i < ok ? "on" : i === ok ? "nx" : ""}">${i < ok ? IC.check : ""}</i>`);
+    return `<span class="fx-bx" role="img" aria-label="${ok} of ${n} sets done">${b.join("")}</span>`;
+  }
+
   // your level, with the same badge, bar and frame as in the top bar
   function fxLevel() {
     const v = levelNow();
@@ -13248,12 +13254,14 @@ service cloud.firestore {
       const f = done ? feelEx(doc, it.k) : 0;
       const on = cur && it.k === cur.k;
       const ok = okSetsOf(doc, it.k).length;
-      const left = setsFor(d, it.ex, it.k) - ok;
+      const n = setsFor(d, it.ex, it.k);
       const tag = done
         ? f === 1 || f === 3
           ? `<em class="${f === 1 ? "fe-w" : "fe-s"}">${FEEL[f]}</em>`
           : ""
-        : `<em class="num">${ok ? `${left} left` : `${left} set${left === 1 ? "" : "s"}`}</em>`;
+        : n > 5
+          ? `<em class="num">${ok}/${n}</em>`
+          : fxBoxes(ok, n);
       return `<li><button class="${on ? "on" : ""}${done ? " done" : ""}" data-act="fxpick" data-v="${it.k}"${on ? ' aria-current="true"' : ""}${done ? " disabled" : ""}><i>${done ? IC.check : ""}</i><span>${fxName(it)}</span>${tag}</button></li>`;
     });
     return `<ul class="fx-names" style="--n:${rows.length}">${rows.join("")}</ul>`;
@@ -13323,9 +13331,8 @@ service cloud.firestore {
     let j = 0;
     while (arr[j] && arr[j].ok) j++;
     const st = arr[j] || {};
-    const segs = Array.from({ length: n }, (_, i) => `<i class="${arr[i] && arr[i].ok ? "on" : i === j ? "nx" : ""}"></i>`);
     const line = fxLine(d, it);
-    const top = `<div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1><div class="fx-seg" role="img" aria-label="Set ${j + 1} of ${n}">${segs.join("")}</div><p class="fx-left">${n - j > 1 ? `${fxLeft(n - j)}` : "<b>Last set</b>"}</p>${line ? `<p>${line}</p>` : ""}</div>`;
+    const top = `<div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1>${fxBoxes(j, n)}${line ? `<p>${line}</p>` : ""}</div>`;
     let mid;
     let btn = `<button class="fx-go chk" data-act="chk">${IC.check}Done</button>`;
     if (holdOf(ex)) {
@@ -13350,10 +13357,11 @@ service cloud.firestore {
     if (!it) return "Last one";
     const j = okSetsOf(dayDoc(d), it.k).length;
     if (!j && !(T && T.hx && T.hx.wu)) return `Then: ${fxName(it)}`;
-    if (it.ex.chk) return `Set ${j + 1}: ${escH(it.ex.r)}`;
+    const set = `<b>Set ${j + 1} of ${setsFor(d, it.ex, it.k)}</b> · `;
+    if (it.ex.chk) return set + escH(it.ex.r);
     const g = setGoal(d, it, j);
     const w = num(g.w);
-    return `Set ${j + 1}: <span class="num">${w ? `${it.ex.bw ? "+" : ""}${kg(w)} kg × ` : ""}${g.r.replace("+", "")}</span>`;
+    return `${set}<span class="num">${w ? `${it.ex.bw ? "+" : ""}${kg(w)} kg × ` : ""}${g.r.replace("+", "")}</span>`;
   }
 
   function fxRest(d) {
@@ -15350,9 +15358,20 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-26f";
+  const APP_VER = "2026-12-26g";
 
   const NEWS = [
+    {
+      v: "2026-12-26g",
+      d: "26 Dec",
+      items: [
+        [
+          "var(--good)",
+          "A box for every set",
+          "In focus mode, each exercise has one small box per set, ticked when it's done. The rest panel says which set comes next: Set 2 of 3.",
+        ],
+      ],
+    },
     {
       v: "2026-12-26f",
       d: "26 Dec",
