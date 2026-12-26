@@ -6087,6 +6087,7 @@ service cloud.firestore {
                 r: st.r ?? 0,
                 ...(st.dk ? { dw: st.dw ?? null, dr: st.dr ?? null } : {}),
                 ...(st.h ? { h: st.h } : {}),
+                ...(st.w == null && !(EXBY[exId] || exInfo(exId)).bw ? { nw: 1 } : {}), // the weight was never typed
               });
         }
         for (const exId in byEx) {
@@ -6109,9 +6110,20 @@ service cloud.firestore {
   // every session of an exercise, weak ones too: for records and "has it been logged?"
   const exHistAll = (exId) => allHistory()[exId] || [];
   // the sessions that count: targets, stats, trend and plateaus are built on these
-  const exHistory = (exId) => memo("Hc|" + exId, () => exHistAll(exId).filter((h) => !h.skip));
+  const exHistory = (exId) =>
+    memo("Hc|" + exId, () => exHistAll(exId).filter((h) => !h.skip && !h.sets.every((q) => q.nw)));
+  const easyPh = (d) => ["deload", "re"].includes(phase(d).key);
+  // the sessions a next target can start from: a deload or easy week isn't your level, so the last real session before
+  // it is used (unless that one is more than 6 weeks older)
+  const refHistory = (exId) =>
+    memo("Hr|" + exId, () => {
+      const H = exHistory(exId).map((h) => (h.sets.some((q) => q.nw) ? { ...h, sets: h.sets.filter((q) => !q.nw) } : h));
+      return H.filter(
+        (h, i) => !easyPh(h.date) || !H.slice(0, i).some((x) => !easyPh(x.date) && diffD(x.date, h.date) <= 42),
+      );
+    });
   const lastBefore = (exId, d) => {
-    const h = exHistory(exId);
+    const h = refHistory(exId);
     for (let i = h.length - 1; i >= 0; i--) if (h[i].date < d) return h[i];
     return null;
   };
@@ -10400,8 +10412,20 @@ service cloud.firestore {
     return SET().coach !== "off" && t >= today() && !isDone(t);
   }
 
+  // the smallest weight step: 2 kg for dumbbells, 2.5 kg for the rest, unless your logged weights show another one
   function CZ_step(l) {
-    return /dumbbell/i.test(l.n) && !BARBELL[l.id] ? 2 : 2.5;
+    const st = /dumbbell/i.test(l.n) && !BARBELL[l.id] ? 2 : 2.5;
+    if (l.bw) {
+      return st;
+    }
+    return memo("czs|" + l.id + "|" + st, () => {
+      const W = exHistAll(l.id)
+        .slice(-4)
+        .flatMap((h) => h.sets.map((q) => q.w))
+        .filter((w) => w > 0);
+      const fits = (x) => W.every((w) => Math.abs(w / x - Math.round(w / x)) < 0.01);
+      return [st, st === 2 ? 2.5 : 2, 1.25, 1].find(fits) || st;
+    });
   }
 
   function CZ_rd(w, s) {
@@ -10420,9 +10444,15 @@ service cloud.firestore {
     return Math.max(0, ...S.map((x) => score(l, x.w, x.r)));
   }
 
-  function CZ_pred(l, e1, w, lo, hi) {
-    let r = l.bw ? Math.floor(e1 - (w || 0) * 0.5) : w > 0 ? Math.floor(30 * (e1 / w - 1)) : hi;
-    return Math.max(lo || 1, Math.min(hi || r, r));
+  // reps you'd get at weight w with an estimated max of e
+  function CZ_at(l, e, w) {
+    return Math.max(0, l.bw ? Math.floor(e - (w || 0) * 0.5 + 1e-6) : w > 0 ? Math.floor(30 * (e / w - 1) + 1e-6) : 0);
+  }
+
+  // the heaviest weight that still gives you `aim` reps
+  function CZ_fit(l, e, aim) {
+    const st = CZ_step(l);
+    return Math.max(l.bw ? 0 : st, Math.floor((l.bw ? (e - aim) * 2 : e / (1 + aim / 30)) / st + 1e-6) * st);
   }
 
   function CZ_trend(id, l, t) {
@@ -10589,71 +10619,41 @@ service cloud.firestore {
     });
   }
 
+  // how far a ticked set landed from the target it was shown with (q.tg), in reps; a changed weight is converted with
+  // the estimated max
+  function CZ_dev(l, q) {
+    if (!q || !q.ok || q.r == null || !q.tg || q.tg[0] == null || q.tg[1] == null) {
+      return null;
+    }
+    const [w, r] = q.tg;
+    if (Math.abs((q.w || 0) - w) < 0.01) {
+      return q.r - r;
+    }
+    if (l.bw) {
+      return Math.round(score(l, q.w, q.r) - score(l, w, r));
+    }
+    return q.w > 0 && w > 0 ? Math.round(30 * (score(l, q.w, q.r) / w - 1)) - r : null;
+  }
+
+  // today so far: the first set of each lift against its target (the next sets already follow the first one).
+  // One lift that goes badly says nothing about the others, so it takes two.
   function CZ_today(t, ex) {
     const x = dayDoc(t);
     if (!x || !x.ex) {
       return null;
     }
-    let n = 0;
-    let dev = 0;
-    let lifts = 0;
+    const D = [];
     for (const s of plan(t)) {
-      if (s.k === ex || s.skip) {
-        continue;
-      }
-      const S = x.ex[s.k] || [];
-      if (!S.some((y) => y && y.ok)) {
-        continue;
-      }
-      const P = CZ_plan(t, s);
-      if (!P || !P.opts || !P.opts.length) {
-        continue;
-      }
-      const o = P.opts.find((q) => q.id === (CZ_ch(t, s.k) || P.rec));
-      if (!o) {
-        continue;
-      }
-      let c = 0;
-      S.forEach((y, i) => {
-        if (!y || !y.ok || y.r == null) {
-          return;
-        }
-        const tw = o.ws[Math.min(i, o.ws.length - 1)];
-        const tr = o.rs[Math.min(i, o.rs.length - 1)];
-        if (y.w != null && Math.abs(y.w - tw) > 0.01) {
-          return;
-        }
-        dev += y.r - tr;
-        n++;
-        c++;
-      });
-      if (c) {
-        lifts++;
+      const v = s.k === ex || s.skip || s.ex.chk ? null : CZ_dev(s.ex, okSetsOf(x, s.k)[0]);
+      if (v != null) {
+        D.push(Math.max(-5, Math.min(5, v)));
       }
     }
-    return n >= 3
-      ? {
-          n,
-          dev: dev / n,
-          lifts,
-        }
-      : null;
+    return D.length >= 2 ? { dev: D.reduce((a, b) => a + b, 0) / D.length, lifts: D.length } : null;
   }
 
-  // how far a ticked set landed from its target, in reps (weight differences are converted with the estimated max)
   function feelDev(t, it, i) {
-    const P = CZ_plan(t, it);
-    const o = P && P.opts.length ? CZ_opt(t, it) || P.opts.find((x) => x.id === P.rec) : null;
-    const q = (((dayDoc(t) || {}).ex || {})[it.k] || [])[i];
-    if (!o || !q || q.r == null) {
-      return 0;
-    }
-    const w = o.ws[Math.min(i, o.ws.length - 1)];
-    const r = o.rs[Math.min(i, o.rs.length - 1)];
-    if (it.ex.bw) {
-      return Math.round(score(it.ex, q.w, q.r) - score(it.ex, w, r));
-    }
-    return q.w > 0 && w > 0 ? Math.round(30 * (score(it.ex, q.w, q.r) / w - 1)) - r : q.r - r;
+    return CZ_dev(it.ex, (((dayDoc(t) || {}).ex || {})[it.k] || [])[i]) || 0;
   }
 
   // the one question after a set: {q, v (the answer shown as chosen), all (it's about the whole exercise)}
@@ -10947,7 +10947,7 @@ service cloud.firestore {
     const lo = R ? R[0] : null;
     const hi = R ? R[1] : null;
     const p = setsFor(t, l, k);
-    const H = exHistory(l.id).filter((h) => h.date < t);
+    const H = refHistory(l.id).filter((h) => h.date < t);
     const g = H[H.length - 1] || null;
     const ph = phase(t);
     const day = dayDoc(t);
@@ -10989,7 +10989,8 @@ service cloud.firestore {
     const S = g.sets.slice(0, Math.max(p, 1));
     const e1 = CZ_e1(l, S);
     const tr = CZ_trend(l.id, l, t);
-    const gap = diffD(g.date, t);
+    // days since you really did it: a weak day or a deload counts here, even if the targets don't start from it
+    const gap = diffD((exHistAll(l.id).filter((h) => h.date < t).pop() || g).date, t);
     const list = setsLine(g.sets.slice(0, 4), l);
     P.tr = tr;
     P.gap = gap;
@@ -11036,7 +11037,7 @@ service cloud.firestore {
         "Deload",
         "Deload: same weight, half the sets",
         `Week ${ph.w} is a deload. After weeks of hard sets, fatigue masks your real strength. Cutting the sets lets it come back (supercompensation).`,
-        `Same weight as last time (${list}), only ${p} set${p > 1 ? "s" : ""}, and stop 3–4 reps before failure.`,
+        `Same weight as last time (${list}), only ${p} set${p > 1 ? "s" : ""}, and stop 3 reps earlier.`,
         "Start the next block fresh. Most people hit new records in the week after a deload.",
       );
     }
@@ -11056,15 +11057,6 @@ service cloud.firestore {
         `Weeks 1–2 are deliberately easy.${trT}`,
         `Keep ${CZ_wf(l, W)}, stop 3–4 reps before failure.`,
         "Learn the movements and let your body adapt before the hard weeks.",
-      );
-    }
-    if (l.plr) {
-      return info(
-        "Plateau fix",
-        `Heavier, ${l.r} reps`,
-        "The plateau doctor switched this lift to a lower rep range for a few weeks. A new stimulus usually breaks a plateau.",
-        `Go heavier than usual for ${l.r} reps, ${rir}. Full rest (${rest}).`,
-        "Build strength in a new range, then come back to the usual one stronger.",
       );
     }
     const pl =
@@ -11092,10 +11084,10 @@ service cloud.firestore {
       for (; o.length < p;) o.push(o[o.length - 1]);
       return o;
     };
-    const minR = Math.min(...S.filter((x) => x.w === W).map((x) => x.r));
+    const minR = Math.min(...S.map((x) => x.r));
     const allTop = hi && S.length >= Math.min(p, l.s) && S.every((x) => x.r >= hi);
     const drop = S.length >= 3 ? S[0].r - S[S.length - 1].r : 0;
-    const dl = S.map((x) => Math.max(0, S[0].r - x.r));
+    const dl = S.map((x) => Math.max(0, Math.min(4, S[0].r - x.r)));
     const dropTxt =
       drop >= 4
         ? ` Your reps fell from ${S[0].r} to ${S[S.length - 1].r} across the sets, so rest the full ${rest} (30 s more is fine): longer rests keep more reps in the later sets.`
@@ -11107,47 +11099,62 @@ service cloud.firestore {
       rs: pad(rs),
       sub: sub || `${CZ_wn(l, ws[0])} × ${pad(rs).slice(0, 3).join("/")}`,
     });
-    const upW = ws_.map((w) => Math.round((w + st) * 100) / 100);
-    const pr = CZ_pred(l, e1, upW[0], lo, hi);
-    const up = mk(
-      "up",
-      `+${kg(st)} kg`,
-      upW,
-      dl.map((d) => Math.max(lo || 1, pr - d)),
-    );
-    const reps = hi
-      ? mk(
-          "reps",
-          "+1 rep",
-          ws_,
-          S.map((x) => Math.min(hi, x.r + 1)),
-        )
-      : null;
+    // the reps to expect at weight w, set by set; never more than you can do, even when that's under the range
+    const low = Math.max(1, (lo || 1) - 2);
+    const expR = (e, w) => dl.map((d) => Math.max(low, Math.min(hi || 99, CZ_at(l, e, w)) - d));
+    // all sets moved by the same share, so that the heaviest one goes from W to w
+    const to = (w) => ws_.map((x) => (x === W || !(W > 0) ? w : Math.max(0, CZ_rd((x * w) / W, st))));
+    const minus = (w, pc) => {
+      const v = CZ_rd(w * (1 - pc / 100), st);
+      return v >= w ? Math.max(0, w - st) : v;
+    };
+    // the last session was done in another rep range (swapped in from another day, plateau fix): the old weight means
+    // nothing here, so it's worked out from the estimated max
+    const best_ = Math.max(...S.map((x) => x.r));
+    const eF = fe === 1 ? e1 * 0.95 : e1;
+    let refit = 0;
+    if (lo && W > 0) {
+      const w = best_ < lo - 2 ? CZ_fit(l, eF, lo + 1) : minR > hi + 2 ? CZ_fit(l, eF, Math.round((lo + hi) / 2)) : W;
+      refit = best_ < lo - 2 ? (w < W ? w : 0) : w > W ? Math.min(w, Math.max(W + st, CZ_rd(W * 1.15, st))) : 0;
+    }
+    const upW = refit > W ? to(refit) : ws_.map((w) => Math.round((w + st) * 100) / 100);
+    const pr = Math.min(hi || 99, CZ_at(l, e1, upW[0]));
+    // on light weights one step can be a jump of 20 % or more: then reps go past the range until the step is realistic
+    const upOk = !lo || pr >= lo - 1 || minR >= hi + 6;
+    const past = allTop && !upOk && W > 0;
+    const up = W > 0 || l.bw ? mk("up", `+${kg(Math.round((upW[0] - ws_[0]) * 100) / 100)} kg`, upW, expR(e1, upW[0])) : null;
+    const more = (n) => S.map((x) => (past ? x.r + n : Math.max(x.r, Math.min(hi || 99, x.r + n))));
+    const reps = hi ? mk("reps", "+1 rep", ws_, more(1)) : null;
     const keep = mk("keep", "Same", ws_, rs_);
-    const pct = gap > 21 ? 10 : 5;
-    const dW = ws_.map((w) => {
-      let v = CZ_rd(w * (1 - pct / 100), st);
-      if (v >= w) {
-        v = Math.max(0, w - st);
+    const pct = gap > 90 ? 20 : gap > 21 ? 10 : 5;
+    let dn = 0;
+    if (refit && refit < W) {
+      dn = gap > 21 ? minus(refit, pct) : refit;
+    } else if (W > 0) {
+      dn = minus(W, pct);
+      if (gap <= 21 && lo && CZ_at(l, e1, dn) < lo) {
+        dn = Math.min(dn, CZ_fit(l, e1, lo));
       }
-      return v;
-    });
+    }
+    const dW = to(dn);
     const down =
       W > 0
         ? mk(
             "down",
-            `−${pct}%`,
+            refit && refit < W ? `−${kg(Math.round((ws_[0] - dW[0]) * 100) / 100)} kg` : `−${pct}%`,
             dW,
-            dl.map((d) => Math.max(lo || 1, CZ_pred(l, e1, dW[0], lo, hi) - d)),
+            // after a long break: lighter and not to the limit, so the same reps as last time
+            gap > 21 && !refit ? S.map((x) => Math.min(hi || 99, x.r)) : expR(eF, dW[0]),
           )
         : null;
-    // reps you'd get at weight w with an estimated max of e
-    const at = (e, w) =>
-      l.bw ? Math.floor(e - (w || 0) * 0.5 + 1e-6) : w > 0 ? Math.floor(30 * (e / w - 1) + 1e-6) : hi || 0;
     const lr = CZ_learn(l, t);
     const mu = CZ_musc(l, t);
-    const lv_ =
-      t === today() && !(day && day.ex && (day.ex[k] || []).some((y) => y && y.ok)) ? CZ_today(t, k) : null;
+    // how the other lifts went decides before the first set; then it's settled (q.lh), so the target can't jump
+    // between two sets of the same exercise
+    const own = okSetsOf(day, k);
+    const lv_ = t === today() && !own.length ? CZ_today(t, k) : null;
+    const slow = own.length ? !!own[0].lh : !!lv_ && lv_.dev <= -1.5;
+    P.lh = slow;
     const fd = nutT();
     const goal_ = (fd && fd.goal) || "bulk";
     const exam = expWeeks().includes(mondayOf(t));
@@ -11184,6 +11191,9 @@ service cloud.firestore {
     }
     fac.push(`goal ${goal_}`);
     fac.push(`${ph.label.split(" · ")[0].toLowerCase()} week ${ph.w}`);
+    if (l.plr) {
+      fac.push(`plateau fix: ${l.r} reps for a few weeks`);
+    }
     if (exam) {
       fac.push("exam week");
     }
@@ -11194,6 +11204,11 @@ service cloud.firestore {
     const jumpBad = lr.j >= 3 && lr.rate < 0.5;
     const muFresh = mu && mu.days <= 1 && mu.sets >= 4;
     const downTh = goal_ === "cut" ? 2 : 1;
+    // really too heavy: the first set or most sets well under the range. One tired last set is normal, and so are a few
+    // reps less in the first session after adding weight
+    const far = lo ? S.filter((x) => x.r < lo - downTh).length : 0;
+    const justUp = H.length >= 2 && W > H[H.length - 2].top.w + 0.01 && S[0].r >= (lo || 1) - 1;
+    const tooHeavy = lo && !justUp && (S[0].r < lo - downTh || far * 2 > S.length);
     let rec;
     let why;
     let how;
@@ -11216,13 +11231,19 @@ service cloud.firestore {
     if (gap > 21 && down) {
       rec = "down";
       why = `${gap} days since you last did this exercise. Strength holds for 2–3 weeks, but after that tendons and technique need a short ramp.${trT}`;
-      how = `About 90%: ${CZ_wf(l, dW[0])} for ${down.rs.join("/")} reps, nothing to failure. If it feels easy, go back to ${CZ_wf(l, W)} next time.`;
+      how = `About ${100 - pct}%: ${CZ_wf(l, dW[0])} for ${down.rs.join("/")} reps, nothing to failure. If it feels easy, go back to ${CZ_wf(l, W)} next time.`;
       goal = "Return without aches. You should be back at your best within 1–2 sessions.";
     } else if (pain) {
       rec = "keep";
       why = `You flagged ${painName(pain.a).toLowerCase()} on this exercise on ${fDM(pain.d)}. Adding load to an irritated joint is the fastest way to turn a niggle into an injury.${trT}`;
       how = `Same weights as last time (${list}), slow 2-second lowering, and stop the set if it hurts. If it hurts on set 1, tap Swap or use injury mode.`;
       goal = "Train around it so it settles, then progress again once two sessions go by pain-free.";
+    } else if (refit) {
+      rec = refit > W ? "up" : "down";
+      const o = refit > W ? up : down;
+      why = `Last time you did this one with ${best_ < lo ? "fewer" : "more"} reps (${list}), and today the range is ${l.r}. So the coach works out a new weight from your estimated max of ${kg(Math.round(e1 * 2) / 2)}${l.bw ? "" : " kg"} instead of copying the old one.${trT}`;
+      how = `Start with ${CZ_wf(l, o.ws[0])} for about ${o.rs[0]} reps. If set 1 lands far from that, the next sets adjust by themselves. ${restoreTxt}`;
+      goal = `Find the right weight for ${l.r} reps, then progress from there.`;
     } else if (rd.lv === 0 || (exam && !allTop)) {
       rec = "keep";
       if (exam && rd.lv !== 0) {
@@ -11235,9 +11256,9 @@ service cloud.firestore {
         goal =
           "Keep the habit and the muscle signal without digging a deeper hole. You come back stronger next session.";
       }
-    } else if (lv_ && lv_.dev <= -1.5 && !allTop) {
+    } else if (slow && !allTop) {
       rec = "keep";
-      why = `Your earlier lifts today came in ${Math.abs(lv_.dev).toFixed(1)} reps per set under plan (${lv_.n} sets). That is today's real readiness, better than any guess from sleep.${trT}`;
+      why = `Your earlier lifts today came in ${lv_ ? `${Math.abs(lv_.dev).toFixed(1)} reps` : "well"} under plan${lv_ ? ` (first sets of ${lv_.lifts} exercises)` : ""}. That is today's real readiness, better than any guess from sleep.${trT}`;
       how = `Repeat last time (${list}). If the first set flies, add a rep on the next ones.`;
       goal = "Get quality sets in on a below-par day instead of grinding failed reps.";
     } else if (gap > 10) {
@@ -11250,20 +11271,25 @@ service cloud.firestore {
       why = `All sets hit ${hi} last time (${list}), but your history says weight jumps on this lift often fail: only ${lr.ok} of ${lr.j} held in range the session after.${trT}`;
       how = `Repeat ${CZ_wf(l, W)} once more and hit ${hi} on every set again, ideally with a rep to spare. Then add weight.`;
       goal = "Two top-of-range sessions in a row make the next jump stick, instead of bouncing back down.";
-    } else if (allTop) {
+    } else if (past) {
+      rec = "reps";
+      why = `Every set reached the top of the ${l.r} range last time (${list}), but the next weight is ${kg(st)} kg more, a jump of ${Math.round((st / W) * 100)}%. You would only get about ${pr} reps with it.${trT}`;
+      how = `Stay at ${CZ_wf(l, W)} and go past the range: ${reps.rs.join(", ")} reps. ${restoreTxt}`;
+      goal = `Build enough strength first, so that ${CZ_wf(l, upW[0])} lands in the ${l.r} range when you get there.`;
+    } else if (allTop && up) {
       rec = "up";
       why = `All ${S.length} sets reached the top of the ${l.r} range last time (${list}). In double progression that is the signal: the weight has become too light for this range.${trT}`;
       how = `Use ${CZ_wf(l, upW[0])}${upW.some((w) => w !== upW[0]) ? " (each set " + kg(st) + " kg heavier than last time)" : ""}. Expect about ${pr} reps on set 1, based on your estimated max of ${kg(Math.round(e1 * 2) / 2)}${l.bw ? "" : " kg"}. ${restoreTxt}${rd.lv === 1 ? " Recovery is a bit low (" + rd.why.join(", ") + "), so if set 1 lands under " + lo + ", go back to " + CZ_wf(l, W) + "." : ""}${muFresh ? ` You trained ${String(l.m).toLowerCase()} yesterday (${mu.sets} sets), so expect a rep less than usual.` : ""}${best && score(l, upW[0], pr) > best * 1.002 ? ` Hitting ${pr} reps would be a new record (estimated max ${kg(Math.round(score(l, upW[0], pr) * 2) / 2)} vs best ${kg(Math.round(best * 2) / 2)}).` : ""}${lr.j >= 2 && lr.rate >= 0.75 ? ` Your jumps on this lift usually hold (${lr.ok}/${lr.j}).` : ""}`;
       goal = `Heavier weight in the same rep range is the main driver of muscle growth over months. When all sets hit ${hi} again, the coach adds weight again.`;
-    } else if (lo && minR < lo - downTh && down) {
+    } else if (tooHeavy && down) {
       rec = "down";
       why = `Last time some sets dropped to ${minR} reps, ${lo - minR} under the ${l.r} range (${list}). Sets that far under the range add more fatigue and form risk than growth.${trT}`;
-      how = `Use ${CZ_wf(l, dW[0])} (${pct}% less) and aim for ${down.rs.join("/")} reps.${dropTxt || " " + restoreTxt}`;
+      how = `Use ${CZ_wf(l, dW[0])} (${Math.round((1 - dW[0] / ws_[0]) * 100)}% less) and aim for ${down.rs.join("/")} reps.${dropTxt || " " + restoreTxt}`;
       goal = `Get every set back in the ${l.r} range, where you can add reps again. One small step back, then steady progress.`;
     } else if (lo && minR < lo) {
-      rec = "keep";
-      why = `Some sets landed just under ${lo} reps last time (${list}). The weight is right at your limit for this range.${trT}`;
-      how = `Keep ${CZ_wf(l, W)} and get every set to at least ${lo} reps.${dropTxt || " " + restoreTxt}`;
+      rec = "reps";
+      why = `Some sets landed under ${lo} reps last time (${list}). ${justUp ? "That's normal right after adding weight" : "The weight is right at your limit for this range"}, so it stays.${trT}`;
+      how = `Keep ${CZ_wf(l, W)} and win back one rep per set: ${reps.rs.join(", ")}.${dropTxt || " " + restoreTxt}`;
       goal = "Own this weight first. Once all sets are in range, add reps, then weight.";
     } else if (g.f === 3 && reps) {
       rec = "keep";
@@ -11289,7 +11315,7 @@ service cloud.firestore {
     // today's feeling on top of the normal plan
     const norm = { up, reps, keep, down }[rec];
     let mood = null;
-    if (fe === 1 && rec !== "down") {
+    if (fe === 1 && rec !== "down" && !refit) {
       // about 5% off your estimated max, or what today's sets show if that's less
       const now = Math.max(0, ...okSetsOf(day, k).map((q) => score(l, q.w, q.r)));
       const e = Math.min(e1 * 0.95, now || e1);
@@ -11297,7 +11323,6 @@ service cloud.firestore {
         const v = CZ_rd(w * 0.95, st);
         return Math.max(0, v >= w ? w - st : v);
       });
-      const low = Math.max(1, (lo || 1) - 2);
       // one plate step can be far more than 5% on light weights: then the reps go down instead
       const byReps = !(W > 0) || (st / W > 0.08 && minR - 2 >= low);
       mood = byReps
@@ -11305,13 +11330,13 @@ service cloud.firestore {
             "weak",
             "−2 reps",
             ws_,
-            S.map((x) => Math.max(1, Math.min(x.r - 2, now && now < e1 * 0.95 ? at(now, x.w) : 99))),
+            S.map((x) => Math.max(1, Math.min(x.r - 2, now && now < e1 * 0.95 ? CZ_at(l, now, x.w) : 99))),
           )
         : mk(
             "weak",
             `−${kg(ws_[0] - wW[0])} kg`,
             wW,
-            dl.map((d) => Math.max(low, Math.min(hi || 99, at(e, wW[0])) - d)),
+            dl.map((d) => Math.max(low, Math.min(hi || 99, CZ_at(l, e, wW[0])) - d)),
           );
       why = `You feel weak today, so the coach takes about 5% off instead of asking for more. A lighter set done well still keeps the muscle.${trT}`;
       how = `Use ${CZ_wf(l, mood.ws[0])} for ${mood.rs.join("/")} reps, and rest the full time. If it goes better than expected, tap Normal or Strong after a set and the targets go back up.${pain ? " Stop the set if it hurts." : ""}`;
@@ -11322,27 +11347,28 @@ service cloud.firestore {
       !pain &&
       gap <= 14 &&
       rec !== "down" &&
-      !(lv_ && lv_.dev <= -1.5) &&
+      !refit &&
+      !slow &&
       !(rd.lv === 0) &&
       minR >= (lo || 1)
     ) {
       // a real step above the normal target; after a strong day the normal step is already enough
-      const eN = rec === "up" ? score(l, upW[0], pr) : score(l, ws_[0], hi ? Math.min(hi, rs_[0] + 1) : rs_[0] + 1);
+      const eN = rec === "up" ? score(l, upW[0], pr) : score(l, ws_[0], rs_[0] + 1);
       const e = g.f === 3 ? Math.max(e1, eN) : Math.max(e1 * 1.025, eN * 1.01);
-      const heavier = allTop || (lo && at(e, upW[0]) >= lo && !(l.bw && !W));
-      const more = heavier ? 0 : g.f === 3 ? 1 : 2;
+      const heavier = up && ((allTop && upOk) || (lo && CZ_at(l, e, upW[0]) >= lo && !(l.bw && !W)));
+      const add = heavier ? 0 : g.f === 3 ? 1 : 2;
       mood = heavier
         ? mk(
             "strong",
             `+${kg(st)} kg`,
             upW,
-            dl.map((d) => Math.max(lo || 1, Math.min(hi || 99, at(e, upW[0])) - d)),
+            expR(e, upW[0]),
           )
         : mk(
             "strong",
-            `+${more} rep${more > 1 ? "s" : ""}`,
+            `+${add} rep${add > 1 ? "s" : ""}`,
             ws_,
-            S.map((x) => Math.min(hi || 99, x.r + more)),
+            more(add),
           );
       why = `You feel strong today, and good days are when records happen. Last time: ${list}.${trT}`;
       how = `Go for ${CZ_wf(l, mood.ws[0])} and ${mood.rs.join("/")} reps. ${restoreTxt} If set 1 lands well under that, tap Normal and the targets come back down.`;
@@ -11358,7 +11384,7 @@ service cloud.firestore {
       ["reps", reps],
       ["keep", keep],
       ["down", down],
-    ].filter((x) => x[1] && !(x[0] === "reps" && allTop) && !(x[0] === "down" && W <= 0));
+    ].filter((x) => x[1] && !(x[0] === "reps" && allTop && !past));
     let o = all.map((x) => x[1]);
     if (o.length > 3) {
       const ri = o.findIndex((x) => x.id === rec);
@@ -11390,6 +11416,7 @@ service cloud.firestore {
     });
     const ro = o.find((x) => x.id === rec);
     P.tag =
+      (refit && !mood && rec !== "keep" && "New range") ||
       { up: "Add weight", reps: "Add reps", down: "Ease off", weak: "Go lighter", strong: "Go for it" }[rec] ||
       "Hold";
     P.head = ro ? `${ro.label === "Same" ? "Repeat last time" : ro.label}: ${ro.sub}` : "";
@@ -11427,41 +11454,144 @@ service cloud.firestore {
     return o ? o.rs[Math.min(i, o.rs.length - 1)] : d;
   }
 
+  // The next set follows the sets you just did, not only last week's numbers. j = the set to come, w and r = its planned
+  // weight and reps (w null = never done before). Each ticked set keeps the target it was shown with:
+  // q.tg = [weight, reps, planned weight]. Returns {w, r, c: 1 heavier, -1 lighter, 0 same weight, q, i} or null.
+  function CZ_next(t, s, j, w, r) {
+    const l = s.ex;
+    const a = ((dayDoc(t) || {}).ex || {})[s.k] || [];
+    let i = j - 1;
+    for (; i >= 0; i--) {
+      const x = a[i];
+      if (x && x.ok && x.r != null && (l.bw || x.w > 0)) {
+        break;
+      }
+    }
+    if (i < 0 || l.chk) {
+      return null;
+    }
+    const q = a[i];
+    const qw = q.w || 0;
+    const base = q.tg && q.tg[2] != null ? q.tg[2] : w;
+    const off = w == null ? 0 : Math.round((qw - base) * 100) / 100;
+    // the weight you changed yourself stays changed
+    let nw = w == null ? qw : Math.max(0, w + off);
+    const R = range(l.r);
+    const day = dayDoc(t);
+    const easy =
+      l.injL || easyPh(t) || wkOf(t).light || (day.plw && day.plw[s.k] != null) || !CZ_on(t);
+    if (easy) {
+      return { w: nw, r: r == null ? q.r : r, c: 0, q, i };
+    }
+    const o = CZ_opt(t, s);
+    const ls = lastBefore(l.id, t);
+    const plan_ = o ? o.rs : ls ? ls.sets.map((x) => x.r) : [];
+    const pr = (n) => plan_[Math.min(n, plan_.length - 1)] || 0;
+    const tired = Math.max(0, Math.min(4, pr(i) - pr(j)));
+    const e = score(l, qw, q.r);
+    const st = CZ_step(l);
+    const at = (x) => (Math.abs(x - qw) < 0.01 ? q.r : l.bw || x > 0 ? CZ_at(l, e, x) : 0) - tired;
+    const [lo, hi] = R || [1, 99];
+    const weak = feelNow(t, s.k) === 1;
+    // your own "same" or "lighter" pick, or a painful lift, never goes up by itself
+    const noUp = weak || ["keep", "down"].includes(CZ_ch(t, s.k)) || !!(day.pain && day.pain[s.k]);
+    let x = at(nw);
+    let c = 0;
+    if (x < lo - 1 && nw > 0) {
+      const v = Math.min(nw - st, CZ_fit(l, e, lo));
+      if (v > 0 || (l.bw && v >= 0)) {
+        nw = v;
+        c = -1;
+        x = Math.min(hi, at(nw));
+      }
+    } else if (x >= hi + 2 && !noUp && !(r > hi)) {
+      const cap = Math.max(nw + st, l.bw ? nw + 2 * st : CZ_rd(nw * (w == null ? 1.25 : 1.1), st));
+      const v = Math.max(nw + st, Math.min(cap, CZ_fit(l, e, Math.round((lo + hi) / 2) + tired)));
+      if (at(v) >= lo - 1) {
+        nw = v;
+        c = 1;
+        x = Math.min(hi, at(nw));
+      }
+    }
+    if (!c && r != null && !off) {
+      // on plan, or about one rep off while you did what was asked: nothing changes
+      if (x === r - 1 && CZ_dev(l, q) >= 0) {
+        x = r;
+      }
+      x = x < r ? x : x > r + 1 && !noUp ? Math.max(r, Math.min(hi, x)) : r;
+    } else if (!c) {
+      x = Math.min(Math.max(hi, q.r), x);
+    }
+    return { w: nw, r: Math.max(1, x), c, q, i };
+  }
+
+  // what the coach says about the set to come, once a set is ticked
   function CZ_live(t, P) {
-    const d = dayDoc(t);
-    const a = ((d && d.ex && d.ex[P.k]) || [])
-      .map((x, i) =>
-        x && x.ok
-          ? {
-              ...x,
-              i,
-            }
-          : null,
-      )
-      .filter(Boolean);
-    if (!a.length || !P.hi) {
+    const it = plan(t).find((x) => x.k === P.k);
+    const n = it ? setsFor(t, it.ex, P.k) : 0;
+    const a = ((dayDoc(t) || {}).ex || {})[P.k] || [];
+    let j = -1;
+    a.forEach((x, i) => (j = x && x.ok ? i : j));
+    j++;
+    if (!it || !j || j >= n) {
       return "";
     }
-    const x = a[a.length - 1];
-    if (a.length >= P.p) {
+    const g = setGoal(t, it, j);
+    if (!g.nx) {
       return "";
     }
-    if (P.rec === "weak") {
-      const o = CZ_opt(t, P);
-      return o
-        ? `Lighter from here: next set ${CZ_wf(P.l, o.ws[Math.min(a.length, o.ws.length - 1)])} × ${o.rs[Math.min(a.length, o.rs.length - 1)]}.`
-        : "";
+    const { q, i, c } = g.nx;
+    const dv = CZ_dev(it.ex, q);
+    const had = `Set ${i + 1}: ${q.r} reps${dv ? `, ${Math.abs(dv)} ${dv < 0 ? "under" : "over"} plan` : dv === 0 ? ", right on plan" : ""}.`;
+    return `${had} Next: <b class="num">${CZ_wf(P.l, g.nx.w)} × ${g.nx.r}</b>${c < 0 ? ", lighter to stay in the range" : c > 0 ? ", heavier because that was easy" : ""}.`;
+  }
+
+  // exercise cards: after a ticked, unticked or corrected set, the boxes of the sets to come and the coach line follow,
+  // without redrawing the card
+  function CZ_sync(d, k) {
+    const card = view.querySelector(`.ex[data-card="${k}"]:not(.fold)`);
+    const it = card && !focusOn() ? plan(d).find((x) => x.k === k) : null;
+    if (!it || it.ex.chk) {
+      return;
     }
-    if (x.r >= P.hi + 2) {
-      return `Set ${x.i + 1}: ${x.r} reps is above the range. Add ${kg(P.st)} kg on the next set.`;
+    const arr = ((dayDoc(d) || {}).ex || {})[k] || [];
+    card.querySelectorAll(".sets .set").forEach((row) => {
+      const j = +row.dataset.i;
+      if (arr[j] && arr[j].ok) {
+        return;
+      }
+      const g = setGoal(d, it, j);
+      for (const f of ["w", "r"]) {
+        const inp = row.querySelector(`[data-f="${f}"]`);
+        if (inp) {
+          inp.placeholder = g[f];
+        }
+      }
+      const di = row.querySelector('[data-f="dw"]');
+      if (di) {
+        const q = dropGoal(d, it, j, (arr[j] || {}).w);
+        di.placeholder = q.w != null ? kg(q.w) : "kg";
+      }
+    });
+    const box = card.querySelector(".cz-x");
+    const P = box && CZ_on(d) ? CZ_plan(d, it) : null;
+    if (!P) {
+      return;
     }
-    if (P.lo && x.r < P.lo - 1) {
-      return `Set ${x.i + 1}: ${x.r} reps, under the range. Take ${kg(P.st)} kg off for the next set, or rest 30 s longer.`;
+    const txt = CZ_live(d, P);
+    let el = box.querySelector(".cz-live");
+    if (!txt) {
+      if (el) {
+        el.remove();
+      }
+      return;
     }
-    if (P.lo && x.r < P.lo) {
-      return `Set ${x.i + 1} just under ${P.lo}. Same weight, rest the full time.`;
+    if (!el) {
+      el = document.createElement("p");
+      el.className = "cz-live";
+      box.insertBefore(el, box.querySelector(":scope > details:last-child"));
     }
-    return `Set ${x.i + 1}: ${x.r} reps, right on plan. Same weight for the next one.`;
+    el.innerHTML = txt;
   }
 
   function CZ_body(P) {
@@ -11810,7 +11940,7 @@ service cloud.firestore {
           ? `<div class="cz-btns"><span class="cz-done"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Plan applied</span><button class="linkb" data-act="czall" data-v="clear">Undo</button></div>`
           : `<div class="cz-btns"><button class="btn sm cz-apply" data-act="czall">Apply all ${ch.length} suggestions</button>${applied.length ? `<button class="linkb" data-act="czall" data-v="clear">Clear</button>` : ""}</div><p class="cz-note">Or choose per exercise: open it and pick one of the coach's options.</p>`
         : "";
-      h += `<section class="cz-plan" style="--k:var(--good)"><div class="cz-ph"><span class="cz-tag"><svg class="i" viewBox="0 0 24 24">${CZ_IC.plan}</svg>Coach</span><small>${ph.w >= 1 ? "Week " + ph.w + " · " : ""}${ph.label.split(" · ")[0]}</small></div><h3>Today's plan</h3><p class="cz-sum num">${parts}</p><p class="cz-rd">${rdT}</p><ul class="cz-list">${list}</ul>${btn}<details class="cz-d"><summary>How the coach decides</summary><div class="cz-b"><p><b>Why</b>Each lift is planned from your own logs: the last session's sets, your estimated max (weight × reps, Epley formula) and its trend over 8 weeks, plus last night's sleep, how you feel and the training phase. Weak sessions are left out: only normal and strong ones set your next targets.</p><p><b>How</b>Double progression. When every set reaches the top of the rep range, add the smallest weight step. Otherwise keep the weight and add a rep. Under the range, or after a long break, ease off. Weak today: about 5% lighter. Strong: a step up. Bad sleep or sickness means hold, unless you say you feel fine. Plateaus go to the plateau doctor.</p><p><b>Goal</b>Steady progressive overload close to failure (1–2 reps in reserve), the most reliable way to build muscle, without the fatigue that causes stalls and injuries.</p></div></details></section>`;
+      h += `<section class="cz-plan" style="--k:var(--good)"><div class="cz-ph"><span class="cz-tag"><svg class="i" viewBox="0 0 24 24">${CZ_IC.plan}</svg>Coach</span><small>${ph.w >= 1 ? "Week " + ph.w + " · " : ""}${ph.label.split(" · ")[0]}</small></div><h3>Today's plan</h3><p class="cz-sum num">${parts}</p><p class="cz-rd">${rdT}</p><ul class="cz-list">${list}</ul>${btn}<details class="cz-d"><summary>How the coach decides</summary><div class="cz-b"><p><b>Why</b>Each lift is planned from your own logs: the last session's sets, your estimated max (weight × reps, Epley formula) and its trend over 8 weeks, plus last night's sleep, how you feel and the training phase. Weak sessions are left out: only normal and strong ones set your next targets.</p><p><b>How</b>Double progression. When every set reaches the top of the rep range, add the smallest weight step. Otherwise keep the weight and add a rep. Under the range, or after a long break, ease off. Weak today: about 5% lighter. Strong: a step up. Bad sleep or sickness means hold, unless you say you feel fine. Plateaus go to the plateau doctor. During the workout, each next set follows the ones you just did, and a weight you change yourself stays changed.</p><p><b>Goal</b>Steady progressive overload close to failure (1–2 reps in reserve), the most reliable way to build muscle, without the fatigue that causes stalls and injuries.</p></div></details></section>`;
     }
     // last session
     const ld = CZ_lastSess(t);
@@ -12284,6 +12414,12 @@ service cloud.firestore {
     S.swapEdit = null;
     S.swpSt = null;
     touch("d" + a);
+    if (focusOn()) {
+      // stay on the exercise you just changed, wherever it is in the list
+      const it = plan(a).find((x) => x.i === n);
+      S.fxK = it ? it.k : null;
+      S.fxTap = !!it;
+    }
     flipList();
     refreshToday();
     toast(`${SWP_sn(r.n)} ${al ? "from now on" : a === today() ? "for today" : "for this day"}`);
@@ -13316,12 +13452,13 @@ service cloud.firestore {
       if (f === 3) return `<b class="fe-s">Strong day</b> · time to push`;
     }
     if (doc && doc.plw && doc.plw[it.k] != null) return "Reset day: lighter, then build back up";
+    if (phase(d).key === "deload" && !ex.chk) return `${phase(d).label}: easy on purpose, stop early`;
     if (ex.injL) return `Go light for your ${escH(String(ex.injL).toLowerCase())}, stop if it hurts`;
     const sk = ex.chk ? null : feelSkipped(ex.id, d);
     if (sk) return `<b class="fe-w">${fDM(sk)}</b> was a weak day, so it's skipped`;
     const nt = notes()[ex.id];
     if (nt) return escH(nt);
-    if (!ex.chk && !lastBefore(ex.id, d)) return `First time: find a weight for ${escH(ex.r)} reps`;
+    if (!ex.chk && !lastBefore(ex.id, d) && !okSetsOf(doc, it.k).some((q) => q.w > 0)) return `First time: find a weight for ${escH(ex.r)} reps`;
     return "";
   }
 
@@ -13337,7 +13474,11 @@ service cloud.firestore {
     let j = 0;
     while (arr[j] && arr[j].ok) j++;
     const st = arr[j] || {};
-    const line = fxLine(d, it);
+    const nx = !ex.chk && j ? setGoal(d, it, j).nx : null;
+    const line =
+      nx && nx.c && SET().coach !== "off"
+        ? `<b class="${nx.c < 0 ? "fe-w" : "fe-s"}">${nx.c < 0 ? "Lighter" : "Heavier"} now</b> · last set: ${nx.q.r} rep${nx.q.r === 1 ? "" : "s"}`
+        : fxLine(d, it);
     const top = `<div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1>${fxBoxes(j, n)}${fxExtra(d)}${line ? `<p>${line}</p>` : ""}</div>`;
     let mid;
     let btn = `<button class="fx-go chk" data-act="chk">${IC.check}Done</button>`;
@@ -13564,7 +13705,7 @@ service cloud.firestore {
     const q = l && (doc.ex[l[0]] || [])[l[1]];
     if (!q) return;
     q.ok = false;
-    for (const f of ["pr", "dk", "h", "ha", "t", "t2"]) delete q[f];
+    for (const f of ["pr", "dk", "h", "ha", "tg", "lh", "t", "t2"]) delete q[f];
     S.lastTick = null;
     S.fxR = null;
     S.fxK = l[0];
@@ -15378,7 +15519,7 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-26h";
+  const APP_VER = "2026-12-26i";
 
   const NEWS = [
     {
@@ -16879,7 +17020,7 @@ service cloud.firestore {
     if (it.ex.injL) return lightW(it.ex, last);
     if (last && last.top.w > 0 && reFrom(it.ex, d, last)) return reW(it.ex, last.top.w);
     const o = CZ_opt(d, it);
-    if (o && o.id === "weak" && o.ws[0] > 0) return Math.max(...o.ws);
+    if (o && o.ws[0] > 0) return Math.max(...o.ws);
     return last && last.top.w > 0 ? last.top.w : null;
   }
   // re-entry weeks: the last session is from before the program started → start at about 70% of it
@@ -17167,7 +17308,9 @@ service cloud.firestore {
       pw = doc && doc.plw && doc.plw[it.k] != null ? doc.plw[it.k] : null,
       lw = ex.injL ? lightW(ex, last) : null,
       reOld = reFrom(ex, d, last);
-    return {
+    // deload and easy weeks: the same weight, but far from failure
+    const ease = ls && easyPh(d) && !easyPh(last.date) && !reOld && !wkOf(d).light ? 3 : 0;
+    const g = {
       ls,
       last,
       w:
@@ -17185,12 +17328,21 @@ service cloud.firestore {
                     ? "+0"
                     : "kg",
       r:
-        ls && !ex.plr && !reOld
-          ? String(CZ_r(d, it, j, ls.r))
+        ls && !reOld
+          ? String(ease ? Math.max(Math.ceil(ls.r / 2), ls.r - ease) : CZ_r(d, it, j, ls.r))
           : range(ex.r)
             ? range(ex.r)[0] + "+"
             : "reps",
     };
+    // the planned weight, before today's sets move it
+    g.pw = ls || pw != null ? num(g.w) : null;
+    const nx = j > 0 ? CZ_next(d, it, j, g.pw, /^\d+$/.test(g.r) ? +g.r : null) : null;
+    if (nx) {
+      g.nx = nx;
+      g.w = (ex.bw && !nx.w ? "+" : "") + kg(nx.w);
+      g.r = String(nx.r);
+    }
+    return g;
   }
   // what the drop after a set starts with: {w, r}
   function dropGoal(d, it, j, w) {
@@ -21944,9 +22096,9 @@ service cloud.firestore {
     const st = arr[i] || (arr[i] = {});
     if (st.ok) {
       st.ok = false;
-      delete st.dk;
-      delete st.h;
-      delete st.ha;
+      for (const f of ["dk", "h", "ha", "tg", "lh"]) {
+        delete st[f];
+      }
       S.lastTick = null;
       if (st.pr) {
         st.pr = false;
@@ -21960,6 +22112,25 @@ service cloud.firestore {
       feelFresh(d);
       btn.setAttribute("aria-pressed", "false");
     } else {
+      if (!ex.chk && !holdOf(ex)) {
+        const it = plan(d).find((x) => x.k === k);
+        const g = it && setGoal(d, it, i);
+        if (focusOn() && g && !ex.bw && st.w == null && num(g.w) == null && S.askW !== k) {
+          S.askW = k; // asks once per exercise, a second tap logs it without a weight
+          toast("Type your weight first, the coach needs it for the next sets");
+          row.querySelector('[data-f="w"]').focus();
+          return;
+        }
+        if (g) {
+          const pw = row.querySelector('[data-f="w"]').placeholder;
+          const pr = row.querySelector('[data-f="r"]').placeholder;
+          st.tg = [num(pw), /^\d+$/.test(pr) && /^\d+$/.test(g.r) ? +pr : null, g.pw];
+          const P = d === today() ? CZ_plan(d, it) : null;
+          if (P && P.lh) {
+            st.lh = 1;
+          }
+        }
+      }
       if (!ex.chk) {
         const wi = row.querySelector('[data-f="w"]');
         const ri = row.querySelector('[data-f="r"]');
@@ -22093,6 +22264,7 @@ service cloud.firestore {
       touch("d" + d);
       celebrate();
     }
+    CZ_sync(d, k);
     if (focusOn()) {
       S.fxR = st.ok && !T && !doc.done ? Date.now() : null;
       S.fxTap = false;
@@ -23129,6 +23301,7 @@ service cloud.firestore {
       const exD = slotEx(S.sel, +k.split("@")[1]);
       if (exD) snapDrop(doc, S.sel, exD, k);
       touch("d" + S.sel);
+      if (st.ok) CZ_sync(S.sel, k);
       if (el.dataset.f === "w" && exD) {
         const di = row.querySelector('[data-f="dw"]');
         if (di) {
