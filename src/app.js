@@ -9631,10 +9631,11 @@ service cloud.firestore {
     `<button class="yr-b" data-act="yropen" data-v="${y}"><span><b>Your ${y}${yrSoFar(y) ? " so far" : ""}</b><small>${yrStats(y).wo} workouts, one very tired hippo</small></span>${yrArt("hippo")}</button>`;
 
   /* ================= Versus: the fun side of Today =================
-     A second page behind the Today tab (S.vs). It takes the exercise you are doing, works out a fair challenge for everybody
-     (their own weight, the same number of reps) and plays a game on it. The loser does something sweaty.
+     A second page behind the Today tab (S.vs). It plays the exercises of the day you picked, one by one: a fair
+     challenge for everybody (their own weight, the same number of reps), a game on it, and the loser does something sweaty.
+     Your sets are ticked in that workout. Fun mode plays anything and writes nothing.
      vs*  ...... shared: players, challenge, sets logged into your workout, screens, sounds, sparks
-     VG.* ...... the games: fight, race, bomb, prove, quiz (with friends), boss, ghost, dino, devil (alone), and wheel
+     VG.* ...... the games: fight, race, bomb, prove, quiz (with friends), boss, ghost, dino, devil (alone), hold (both), and wheel
      The quiz (VS_Q) can be played at a party: body weight penalties, and nothing at all is written down.
      Settings "vs" keeps the friends you typed in, who plays, the results. "aub.vsg" keeps the game being played, so that
      locking the phone between two sets loses nothing. Pictures: vs/*.webp, only loaded when Versus is opened. */
@@ -9670,7 +9671,10 @@ service cloud.firestore {
     ghost: { n: "Your ghost", s: "Beat last time’s you" },
     dino: { n: "Run!", s: "Rest too long, get eaten" },
     devil: { n: "The deal", s: "One more rep, says he" },
+    hold: { n: "Statues", s: "First one down pays", min: 2, max: 6 },
   };
+  const VS_DUO = ["fight", "race", "prove"]; // these tick your sets in the workout, with friends…
+  const VS_ONE = ["boss", "ghost", "dino", "devil"]; // …and alone
   const vsPick = (L, seed) => L[Math.abs(seed == null ? Math.floor(Math.random() * L.length) : seed) % L.length];
   const vsHash = (s) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
   const vsPl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -9685,32 +9689,54 @@ service cloud.firestore {
     S.docs.settings = { ...(S.docs.settings || {}), vs: v };
     touch("settings");
   }
-  // everything you can play with: today's exercises first, then every other lift you have in your log
+  /* Versus belongs to the day you picked in Today (S.sel). It plays exactly that day's exercises: the same list in the same
+     order, with the targets Workout shows, and every set you do is ticked there. Fun mode (S.vsFun) plays any lift
+     and any game, and writes nothing into a workout. */
+  const vsDayEx = (d = S.sel) => (wkOf(d).rest ? [] : plan(d).filter((it) => !it.skip));
+  const vsLeft = (d, it) => Math.max(0, setsFor(d, it.ex, it.k) - okSetsOf(dayDoc(d), it.k).length);
+  const vsFun = () => !!S.vsFun || !vsDayEx().length;
+  // nobody races through a plank, or on the sore side: these are played with Statues
+  const vsCalm = (ex) => !!(ex.chk || ex.injL);
+  // T: the exercises of the day. O: for fun mode, the lifts of the day first, then every other one in your log
   function vsLifts() {
-    const d = wkDay();
-    const T = wkOf(d).rest
-      ? []
-      : plan(d)
-          .filter((it) => !it.skip && !it.ex.chk)
-          .map((it) => ({ id: it.ex.id, k: it.k, ex: it.ex }));
-    const seen = new Set(T.map((x) => x.id));
-    const O = Object.keys(EXBY)
-      .filter((id) => !seen.has(id) && !EXBY[id].chk && exHistAll(id).length)
-      .map((id) => ({ id, k: null, ex: EXBY[id] }));
-    return { T, O };
+    const T = vsDayEx().map((it) => ({ id: it.ex.id, k: it.k, ex: it.ex, it }));
+    const own = [...new Set(T.filter((x) => !x.ex.chk).map((x) => x.id))];
+    const rest = Object.keys(EXBY).filter((id) => !own.includes(id) && !EXBY[id].chk && exHistAll(id).length);
+    return { T, own: own.length, O: [...own, ...rest].map((id) => ({ id, k: null, ex: EXBY[id] || T.find((x) => x.id === id).ex })) };
   }
+  // the exercise to play now: the one you tapped, else the one Workout is at
   function vsLift() {
     const { T, O } = vsLifts();
-    const d = wkDay();
-    const pick = S.vsK && [...T, ...O].find((x) => (x.k || x.id) === S.vsK);
-    if (pick) return pick;
-    const cur = T.length ? fxNext(d) : null;
-    return (cur && T.find((x) => x.k === cur.k)) || T[0] || O[0] || { id: "lpd", k: null, ex: EXBY.lpd };
+    const d = S.sel;
+    if (vsFun()) return O.find((x) => x.id === S.vsX) || O[0] || { id: "lpd", k: null, ex: EXBY.lpd };
+    const open = T.filter((x) => vsLeft(d, x.it));
+    const cur = fxNext(d);
+    return open.find((x) => x.k === S.vsK) || open.find((x) => cur && x.k === cur.k) || open[0] || T[T.length - 1];
+  }
+  // what Workout asks for the next set (or for set j), in numbers; null while it has no weight to propose
+  function vsGoal(k, j) {
+    const d = S.sel;
+    const it = k && plan(d).find((x) => x.k === k && !x.skip);
+    if (!it || it.ex.chk) return null;
+    const g = setGoal(d, it, Math.min(setsFor(d, it.ex, k) - 1, j == null ? okSetsOf(dayDoc(d), k).length : j));
+    const w = num(g.w);
+    const r = parseInt(g.r, 10);
+    return r > 0 && (it.ex.bw || w > 0) ? { w: w || 0, r } : null;
+  }
+  // the reps everybody aims for: your target of the day, or the middle of the range
+  function vsAim(L) {
+    if (!L.k) return VS_R;
+    if (!L.aim) {
+      const g = vsGoal(L.k);
+      const q = range(L.ex.r);
+      L.aim = g ? g.r : q ? Math.round((q[0] + q[1]) / 2) : VS_R;
+    }
+    return L.aim;
   }
   const vsName = (L) => L.ex.n.split(" (")[0];
   // your own level: today's sets when there are some, else the last session that counts
   function vsMine(L) {
-    const d = wkDay();
+    const d = L.k ? S.sel : today();
     const now = L.k ? okSetsOf(dayDoc(d), L.k).filter((q) => q.r) : [];
     const h = now.length ? null : lastBefore(L.id, d);
     const sets = now.length ? now : h ? h.sets : [];
@@ -9718,15 +9744,16 @@ service cloud.firestore {
     const b = sets.reduce((a, q) => (score(L.ex, q.w, q.r) > score(L.ex, a.w, a.r) ? q : a));
     return { w: b.w || 0, r: b.r || 0, src: now.length ? "From today’s sets" : `From your sets on ${fDM(h.date)}` };
   }
-  // the challenge: a weight that makes 8 reps hard but fair (2% more than what they can do, less if we don't believe them)
+  // the challenge: a weight that makes those reps hard but fair (2% more than what they can do, less if we don't believe them)
   function vsFair(L, w, r, q = 1) {
     if (L.ex.bw) return { cw: w || 0, par: Math.max(3, Math.round(r * q)) };
     const st = CZ_step(L.ex);
     const e = w * (1 + Math.min(r, 20) / 30) * q * 1.02;
-    const cw = Math.max(st, Math.round(e / (1 + VS_R / 30) / st) * st);
+    const R = vsAim(L);
+    const cw = Math.max(st, Math.round(e / (1 + R / 30) / st) * st);
     // light weights move in big steps: when the plates can't be fair, the reps are
     const fit = Math.round(30 * (e / cw - 1));
-    return { cw, par: Math.abs(fit - VS_R) >= 2 ? Math.min(15, Math.max(4, fit)) : VS_R };
+    return { cw, par: Math.abs(fit - R) >= 2 ? Math.min(Math.max(15, R + 4), Math.max(4, fit)) : R };
   }
   const vsW = (p, bw) => (bw ? (p.cw ? `+${kg(p.cw)} kg` : "Body weight") : `${kg(p.cw)} kg`);
   const vsCh = (p, bw) => `${vsW(p, bw)} × ${p.par}`;
@@ -9753,14 +9780,18 @@ service cloud.firestore {
       par: VS_R,
     };
     const said = (p.said || {})[L.id];
-    if (said) {
+    const goal = me ? vsGoal(L.k) : null;
+    if (goal && !(said && said.d === S.sel)) {
+      Object.assign(o, { cw: goal.w, par: goal.r });
+      o.src = "Your target in Workout";
+    } else if (said) {
       Object.assign(o, vsFair(L, said.w, said.r, VS_TRUST[said.q || "honest"][1]));
       o.src = `${me ? "You say" : "Says"} ${L.ex.bw ? "" : kg(said.w) + " × "}${said.r}${L.ex.bw ? " reps" : ""}`;
       o.said = said;
     } else if (me) {
       const m = vsMine(L);
       if (m) {
-        const weak = L.k && feelNow(wkDay(), L.k) === 1;
+        const weak = L.k && feelNow(S.sel, L.k) === 1;
         Object.assign(o, vsFair(L, m.w, m.r, weak ? 0.95 : 1));
         o.src = weak ? m.src + ", 5% lighter" : m.src;
       }
@@ -9772,10 +9803,10 @@ service cloud.firestore {
     o.ok = o.cw != null;
     return o;
   }
-  // a set you did in a game goes into today's workout, like a tick on the Today page
-  function vsLog(G, w, r) {
-    const d = wkDay();
-    if (!G.k || !(r > 0)) return null;
+  // a set you did in a game goes into the workout of that day, like a tick in Workout; t = the seconds of a hold: { t, t2 }
+  function vsLog(G, w, r, t) {
+    const d = G.d;
+    if (!G.k || !(r > 0 || t)) return null;
     const it = plan(d).find((x) => x.k === G.k && !x.skip);
     const doc = ensureDay(d);
     if (!it || doc.done) return null;
@@ -9786,32 +9817,50 @@ service cloud.firestore {
     if (i >= setsFor(d, ex, G.k)) doc.xs = { ...(doc.xs || {}), [G.k]: xsets(d, G.k) + 1 };
     while (arr.length <= i) arr.push(null);
     const fe = feelNow(d, G.k);
-    const st = { ...(arr[i] || {}), w: ex.bw && !w ? null : w, r, ok: true };
-    // like a tick on Today: the first set keeps how fresh you were, the coach learns from it
-    if (!ex.chk && !holdOf(ex) && !arr.some((x) => x && x.ok)) {
-      const P = d === today() ? CZ_plan(d, it) : null;
-      const pf = CZ_pre(d, G.k);
-      if (P && P.df) st.df = Math.round(P.df * 1000) / 1000;
-      if (pf != null) st.pf = P && P.pf != null ? P.pf : pf;
+    const others = arr.filter((x, j) => x && x.ok && j !== i);
+    const st = { ...(arr[i] || {}), ok: true };
+    if (ex.chk) {
+      Object.assign(st, t || {});
+      const sides = holdSides(ex);
+      const sc = holdScore(st, sides);
+      const best = holdOf(ex) && !holdOf(ex).fixed ? holdHist(ex.id, d, sides).best : 0;
+      if (best > 0 && sc > Math.max(best, ...others.map((x) => holdScore(x, sides)))) st.pr = true;
+    } else {
+      // what a tick in Workout keeps too: the target it had, and for the first set how fresh you were. The coach learns from it
+      const g = setGoal(d, it, i);
+      st.tg = [num(g.w), /^\d+$/.test(g.r) ? +g.r : null, g.pw];
+      if (!others.length) {
+        const P = d === today() ? CZ_plan(d, it) : null;
+        const pf = CZ_pre(d, G.k);
+        if (P && P.df) st.df = Math.round(P.df * 1000) / 1000;
+        if (pf != null) st.pf = P && P.pf != null ? P.pf : pf;
+      }
+      Object.assign(st, { w: ex.bw && !w ? null : w, r });
+      snapDrop(doc, d, ex, G.k);
+      if (dropOn(d, ex, G.k)) {
+        const q = dropGoal(d, it, i, st.w);
+        st.dk = 1;
+        if (q.w != null) st.dw = q.w;
+        if (q.r != null) st.dr = q.r;
+      }
+      const prev = bestBefore(ex, d);
+      const sc = score(ex, st.w, r);
+      if (prev > 0 && sc > prev + 0.01 && sc > Math.max(0, ...others.filter((x) => x.pr).map((x) => score(ex, x.w, x.r)))) st.pr = true;
     }
     if (fe) Object.assign(st, { h: fe, ha: 1 });
-    const prev = bestBefore(ex, d);
-    const best = Math.max(0, ...arr.filter((x, j) => x && x.ok && x.pr && j !== i).map((x) => score(ex, x.w, x.r)));
-    const sc = score(ex, st.w, r);
-    if (prev > 0 && sc > prev + 0.01 && sc > best) st.pr = true;
     arr[i] = st;
     liveTick(doc, d);
     touch("d" + d);
-    VX.dirty = true;
+    VX.dirty = d;
     return { i, pr: !!st.pr, ex, d };
   }
   // the real rest of the exercise; the app's own timer runs underneath, so the phone still rings when it's locked
   function vsRestOn(G, lg) {
-    const ex = G.k ? slotEx(wkDay(), +G.k.split("@")[1]) : EXBY[G.ex.id];
+    const ex = G.k ? slotEx(G.d, +G.k.split("@")[1]) : EXBY[G.ex.id];
     const sec = Math.max(30, ((ex && ex.rest) || 90) + (SET().rest.adj || 0));
     G.rest = Date.now() + sec * 1000;
     G.restN = sec;
-    if (lg) {
+    if (lg && lg.d === wkDay()) {
       startTimer(ex.rest, ex.n, TYPES[wkOf(lg.d).type], { id: ex.id, d: lg.d, s: [G.k, lg.i] });
     }
   }
@@ -9821,7 +9870,7 @@ service cloud.firestore {
   }
 
   /* ---------- the screen the games are played on ---------- */
-  const VX = { el: null, s: null, act: {}, tm: new Set(), iv: new Set(), G: null, pics: {}, dirty: false };
+  const VX = { el: null, s: null, act: {}, tm: new Set(), iv: new Set(), G: null, pics: {}, dirty: null };
   const vsAfter = (ms, f) => {
     const t = setTimeout(
       () => {
@@ -9862,13 +9911,13 @@ service cloud.firestore {
       ),
     );
   // the first time you open Versus, every picture is fetched quietly: the gym's basement has no network
-  const VS_SET = "2"; // change it when pictures are added
+  const VS_SET = "3"; // change it when pictures are added
   function vsWarm() {
     if (VX.warm || !navigator.serviceWorker || !navigator.serviceWorker.controller || lsGet("aub.vspics") === VS_SET) return;
     VX.warm = true;
     const x = (L, P) => L.flatMap((a) => P.map((b) => `${a}-${b}`));
     const L = [
-      ...x(["bg"], ["arena", "stadium", "bunker", "table", "jungle", "hell", "gym", "quiz", "party"]),
+      ...x(["bg"], ["arena", "stadium", "bunker", "table", "jungle", "hell", "gym", "quiz", "party", "still"]),
       ...x(["f"], x(VS_AVS, ["guard", "punch", "hit", "win", "ko", "run", "sit", "jump", "plank", "crawl", "push", "plate", "hand", "flam", "crab", "dance", "low"])),
       ...x(["f"], x(["dev"], ["offer", "win", "ko"])),
       ...x(["h"], x(VS_AVS, ["normal", "smug", "shock", "win", "dizzy", "soot", "panic"])),
@@ -9922,12 +9971,12 @@ service cloud.firestore {
     VX.el = null;
     VX.keep = null;
     VX.pics = {};
-    if (VX.pick) S.vsK = VX.pick[0];
+    if (VX.pick) S.vsX = VX.pick[0];
     VX.pick = null;
     document.documentElement.classList.remove("vs-open");
     el.classList.add("out");
     setTimeout(() => el.remove(), REDUCED ? 0 : 220);
-    const d = wkDay();
+    const d = VX.dirty || S.sel;
     const doc = dayDoc(d);
     const c = counts(d);
     // the last set of the day was done in a game
@@ -9936,8 +9985,14 @@ service cloud.firestore {
       touch("d" + d);
       celebrate();
     }
-    VX.dirty = false;
-    if (S.tab === "today") softRender();
+    const went = VX.dirty;
+    VX.dirty = null;
+    if (S.tab === "today") {
+      softRender();
+      // the next exercise of the day is waiting: don't make you look for it
+      const e = went && $(".vs-now");
+      if (e) scrollTo(0, Math.max(0, e.getBoundingClientRect().top + scrollY - 96));
+    }
     if (VX.back && VX.back.isConnected) VX.back.focus({ preventScroll: true });
   }
   // a new screen: g sets the colours, html fills it, act answers the taps (data-v)
@@ -9981,11 +10036,11 @@ service cloud.firestore {
     VX.G = null;
     lsSet("aub.vsg", "");
   };
-  // a game left open less than 3 hours ago
+  // a game left open less than 3 hours ago; one that belongs to a workout waits on its own day
   function vsOpenGame() {
     try {
       const G = JSON.parse(lsGet("aub.vsg") || "null");
-      return G && VG[G.g] && Date.now() - G.at < 3 * 3600e3 ? G : null;
+      return G && VG[G.g] && G.d && Date.now() - G.at < 3 * 3600e3 && (!G.k || G.d === S.sel) ? G : null;
     } catch (e) {
       return null;
     }
@@ -10164,67 +10219,188 @@ service cloud.firestore {
 
 
   /* ---------- the Versus page (inside Today) ---------- */
-  const vsCan = () => S.tab === "today" && S.sel === wkDay();
-  const vsOn = () => !!S.vs && vsCan();
+  const vsOn = () => !!S.vs && S.vs === S.sel && S.tab === "today"; // S.vs = the day it was opened for
   const vsSwitch = (on) =>
     `<div class="vs-sw" role="group" aria-label="Workout or Versus"><button data-act="vs" data-v="0" aria-pressed="${!on}">Workout</button><button data-act="vs" data-v="1" aria-pressed="${!!on}">Versus</button></div>`;
-  function vsTile(g, pic) {
+  const vsSeg = (act, name, L) =>
+    `<div class="vs-seg" role="group" aria-label="${name}">${L.map(([v, t, on]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${!!on}">${t}</button>`).join("")}</div>`;
+  // the picture of a game, with the people who play it
+  function vsPicOf(g, P) {
+    const me = (P.find((p) => p.me) || P[0]).av;
+    const o = (P.find((p) => !p.me) || { av: "max" }).av;
+    return {
+      fight: () => vsImg(`f-${me}-punch`, "l") + vsImg(`f-${o}-hit`, "r"),
+      race: () => vsImg("a-snail"),
+      bomb: () => vsImg("b-worry"),
+      prove: () => vsHead(o, "smug"),
+      quiz: () => vsImg("owl-quiz"),
+      boss: () => vsImg("boss-donut-angry"),
+      ghost: () => vsImg(`f-${me}-guard`, "gh"),
+      dino: () => vsImg("a-trex"),
+      devil: () => vsImg("f-dev-offer"),
+      hold: () => vsImg(`f-${P.length > 1 ? o : me}-plank`),
+    }[g]();
+  }
+  function vsTile(g, P, big) {
     const x = VS_GAMES[g];
-    return `<button class="vs-t t-${g}" data-act="vsgame" data-v="${g}"><span class="vs-tp" aria-hidden="true">${pic}</span><span class="vs-tn"><b>${x.n}</b><small>${x.s}</small></span></button>`;
+    return `<button class="vs-t t-${g}${big ? " big" : ""}" data-act="vsgame" data-v="${g}"><span class="vs-tp" aria-hidden="true">${vsPicOf(g, P)}</span><span class="vs-tn"><b>${x.n}</b><small>${big ? big : x.s}</small></span>${big ? '<i class="vs-go">Play</i>' : ""}</button>`;
   }
   function vsRow(id, L) {
     const p = vsWho(id, L);
     const bw = L.ex.bw;
     return `<button class="vs-p" data-act="vsp" data-v="${escH(id)}">${vsHead(p.av, p.me ? "normal" : "smug")}<span class="vs-pn"><b>${escH(p.nm)}</b><small class="${p.said || !p.ok ? "ask" : ""}">${p.ok ? escH(p.src) : p.me ? "What can you do? Tap to say" : `What can ${escH(p.nm)} do?`}</small></span>${
       p.ok
-        ? `<span class="vs-pw"><b>${bw ? (p.cw ? "+" + kg(p.cw) : p.par) : kg(p.cw)}</b><small>${bw ? (p.cw ? `kg × ${p.par}` : "reps") : p.par === VS_R ? "kg" : `kg × ${p.par}`}</small></span>`
+        ? `<span class="vs-pw"><b>${bw ? (p.cw ? "+" + kg(p.cw) : p.par) : kg(p.cw)}</b><small>${bw ? (p.cw ? `kg × ${p.par}` : "reps") : `kg × ${p.par}`}</small></span>`
         : '<span class="vs-pw"><b>?</b></span>'
     }</button>`;
   }
+  const vsAddB = (v) => (v.on.length < 6 ? `<button class="vs-add" data-act="vsadd"><i>${VS_PLU}</i>Add a friend</button>` : "");
   function vsPage() {
     const v = vsDoc();
-    const L = vsLift();
-    const { T: A, O } = vsLifts();
+    const d = S.sel;
+    const n = vsDayEx().length;
+    const fun = vsFun();
     const solo = !!S.vsSolo;
     const G = vsOpenGame();
-    const P = v.on.map((id) => vsWho(id, L));
-    const opt = (x) => `<option value="${escH(x.k || x.id)}"${(x.k || x.id) === (L.k || L.id) ? " selected" : ""}>${escH(x.ex.n.split(" (")[0])}</option>`;
-    const same = P.every((p) => p.par === VS_R);
-    setHeader("Today", solo ? "You vs you" : "Versus");
+    setHeader(d === today() ? "Today" : fShort(d), "Versus");
     vsWarm();
     S.fxM = null;
-    S.liveK = S.sel + "|" + liveNow(S.sel);
-    let h = `<section class="vsp${solo ? " solo" : ""}">${vsSwitch(1)}`;
+    S.liveK = d + "|" + liveNow(d);
+    let h = `<section class="vsp${solo ? " solo" : ""}${fun ? "" : " wk"}">${vsSwitch(1)}`;
+    if (n) {
+      h += vsSeg("vsfun", "What to play", [
+        [0, vsPl(n, "exercise"), !fun],
+        [1, "Fun mode", fun],
+      ]);
+    }
     if (G) {
       h += `<button class="vs-go-on" data-act="vscont"><span><b>${VS_GAMES[G.g].n}</b><small>Still running. Pick up where you left</small></span><i>Continue</i></button>`;
     }
-    h += `<div class="vs-hero ${solo ? "solo" : ""}" aria-hidden="true">${
-      solo
-        ? vsImg("boss-couch-smug", "b") + vsImg(`f-${vsWho("me", L).av}-guard`, "a")
-        : vsImg(`f-${vsWho("me", L).av}-guard`, "a") + vsImg(`f-${(P.find((p) => !p.me) || { av: "max" }).av}-guard`, "b")
+    const seg = vsSeg("vssolo", "With friends or alone", [
+      [0, "With friends", !solo],
+      [1, "Just me", solo],
+    ]);
+    return h + (fun ? vsFunPage(v, solo, seg) : vsDayPage(v, solo, seg)) + "</section>";
+  }
+
+  /* the workout of the day, exercise by exercise: done ones ticked, the one to do now open with its game */
+  const vsGameOf = (L, i, solo) => {
+    if (vsCalm(L.ex)) return "hold";
+    const pick = (S.vsG || {})[L.k + !!solo];
+    if (pick) return pick;
+    // a different game on every exercise, and not the same ones next week
+    const O = solo ? VS_ONE : vsDoc().on.length > 2 ? ["race", "fight"] : ["fight", "race"];
+    return O[(vsHash(S.sel) + i) % O.length];
+  };
+  function vsDayPage(v, solo, seg) {
+    const d = S.sel;
+    const wk = wkOf(d);
+    const doc = dayDoc(d);
+    const T = vsDayEx(d);
+    const L = vsLift();
+    const over = isDone(d) || !T.some((it) => vsLeft(d, it));
+    const res = v.log.filter((x) => x.d === d && x.k && x.lo);
+    let h = `<div class="vs-day"><h2 class="vs-h">${escH(wk.name)}</h2>${
+      over ? `<p class="vs-rule"><b>All done.</b> ${T.some((it) => vsLeft(d, it)) ? "You finished this workout. Reopen it in Workout to add sets." : "Every exercise of the day, played and ticked."}</p>` : ""
     }</div>`;
-    h += `<div class="vs-seg" role="group" aria-label="With friends or alone"><button data-act="vssolo" data-v="0" aria-pressed="${!solo}">With friends</button><button data-act="vssolo" data-v="1" aria-pressed="${solo}">Just me</button></div>`;
-    h += `<h2 class="vs-h">${solo ? "Pick your<br>problem" : "Who’s suffering<br>with you?"}</h2>`;
-    h += `<label class="vs-ex"><span>Exercise</span><b>${escH(vsName(L))}</b><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg><select data-vsex aria-label="Exercise">${
-      A.length ? `<optgroup label="Today">${A.map(opt).join("")}</optgroup>` : ""
-    }${O.length ? `<optgroup label="Not in today’s workout">${O.map(opt).join("")}</optgroup>` : ""}${!A.length && !O.length ? opt(L) : ""}</select></label>`;
-    if (solo) {
-      const m = vsWho("me", L);
-      if (!m.ok) h += `<div class="vs-list">${vsRow("me", L)}</div>`;
-      h += `<div class="vs-tiles">${vsTile("boss", vsImg("boss-donut-angry"))}${vsTile("ghost", vsImg(`f-${m.av}-guard`, "gh"))}${vsTile("dino", vsImg("a-trex"))}${vsTile("devil", vsImg("f-dev-offer"))}</div>`;
-      h += vsBest(v);
-    } else {
-      h += `<div class="vs-list">${v.on.map((id) => vsRow(id, L)).join("")}${
-        v.on.length < 6 ? `<button class="vs-add" data-act="vsadd"><i>${VS_PLU}</i>Add a friend</button>` : ""
-      }</div>`;
-      h += `<p class="vs-rule">${same && !L.ex.bw ? `<b>${VS_R} reps for everyone</b>, each with their own weight. The most clean reps wins.` : "<b>Everyone gets their own number.</b> Whoever beats it by the most wins."}</p>`;
-      if (sickNow()) h += '<p class="vs-rule warn">You’re sick today. Be the referee, not the athlete.</p>';
-      const o = P.find((p) => !p.me) || { av: "max" };
-      h += `<div class="vs-tiles">${vsTile("fight", vsImg(`f-${P[0].av}-punch`, "l") + vsImg(`f-${o.av}-hit`, "r"))}${vsTile("race", vsImg("a-snail"))}${vsTile("bomb", vsImg("b-worry"))}${vsTile("prove", vsHead(o.av, "smug"))}${vsTile("quiz", vsImg("owl-quiz"))}</div>`;
-      h += `<button class="vs-wh" data-act="vsgame" data-v="wheel">${vsImg("wheel")}<span><b>The wheel of regret</b><small>Skip the sport, spin the penalty</small></span></button>`;
-      h += vsShame(v);
+    if (res.length && !solo) h += vsScore(v, res);
+    if (over) h += `<button class="vs-add solo" data-act="vsfun" data-v="1">One more, just for fun</button>`;
+    else {
+      h += seg;
+      if (sickNow() && !solo) h += '<p class="vs-rule warn">You’re sick today. Be the referee, not the athlete.</p>';
+      else if (easyPh(d)) h += '<p class="vs-rule warn">Easy week: play for the jokes, not for the records.</p>';
     }
-    return h + "</section>";
+    h += `<div class="vs-exs" style="--c:${TYPES[wk.type]}">${T.map((it, i) => {
+      const n = setsFor(d, it.ex, it.k);
+      const left = vsLeft(d, it);
+      const nm = escH(it.ex.n.split(" (")[0]);
+      const ok = n - left;
+      if (!left) {
+        const x = [...res].reverse().find((q) => q.k === it.k);
+        const lo = x && (x.lo.length === Object.keys(x.who).length ? "Everybody paid" : `${vsAnd(x.lo.map((id) => (id === "me" ? "You" : escH(x.who[id]))))} paid`);
+        return `<div class="vs-i ok"><i>${IC.check}</i><span><b>${nm}</b><small>${setsShort(it.ex, (doc.ex[it.k] || []).slice(0, n), n)}</small>${lo ? `<small class="lo">${lo}</small>` : ""}</span></div>`;
+      }
+      if (over || it.k !== L.k) {
+        return `<button class="vs-i" data-act="vspick" data-v="${it.k}"${over ? " disabled" : ""}><i>${i + 1}</i><span><b>${nm}</b><small>${ok ? `${ok} of ${vsPl(n, "set")} done` : vsPl(n, "set")}</small></span></button>`;
+      }
+      return vsNow(v, solo, L, i, n, left);
+    }).join("")}</div>`;
+    if (!over) h += '<p class="vs-rule">The same exercises as in Workout. Every set you do here is ticked there too.</p>';
+    else if (!solo) h += vsShame(v);
+    return h;
+  }
+  // the open exercise: warm-up, who lifts what, and the game
+  function vsNow(v, solo, L, i, n, left) {
+    const d = S.sel;
+    const { ex, k, it } = L;
+    const doc = dayDoc(d);
+    const g = vsGameOf(L, i, solo);
+    const calm = g === "hold";
+    const hd = holdOf(ex);
+    const P = (solo ? ["me"] : v.on).map((id) => vsWho(id, L));
+    const first = vsDayEx().find((x) => !x.ex.chk);
+    const wu = left === n ? wuText(d, it, !!first && first.k === k) : null;
+    const on = !!(doc && doc.wu && doc.wu[k]);
+    let h = `<div class="vs-now" data-now="${k}"><header><i>${i + 1}</i><span><b>${escH(vsName(L))}</b><small>${left < n ? `${n - left} of ${n} sets done` : `${n} × ${hd ? fmtS(holdTarget(d, ex)) : ex.r}${ex.per ? " " + ex.per : ""}`}</small></span></header>`;
+    // the warm-up is never hidden: the same line, with the same tick, as in Workout
+    if (wu) {
+      h += `<div class="wu-row ${on ? "ok" : ""}" data-wu="${k}"><button class="wchk" data-act="wu" data-v="${k}" aria-pressed="${on}" aria-label="Warm-up done">${IC.check}</button><div class="wu-txt"><b>Warm up</b>${wu.sets ? `<span class="wu-sets">${wu.sets}</span>` : ""}<small class="wu-tip" data-act="wutip">${wu.tip}</small></div></div>`;
+    }
+    if (dropOn(d, ex, k)) h += '<p class="vs-rule">Dropset: after each set, take 25% off and go again.</p>';
+    if (ex.injL) h += `<p class="vs-rule warn">Easy on your ${escH(ex.injL.toLowerCase())}: light weight, clean reps, stop if it hurts.</p>`;
+    const sub = calm ? (hd ? (solo ? "You against a statue" : "First one down pays") : solo ? "Slow and clean" : "The wobbliest one pays") : g === "prove" ? "Decides one set" : g === "fight" && P.length > 2 ? "Pick two of you" : vsPl(left, solo ? "set" : "round");
+    h += vsTile(g, P, sub);
+    if (!calm) {
+      const O = solo ? VS_ONE : VS_DUO;
+      h += `<div class="vs-pick n${O.length}" role="group" aria-label="Game">${O.map((x) => `<button data-act="vsgpick" data-v="${x}" data-k="${k + solo}" aria-pressed="${x === g}">${VS_GAMES[x].n}</button>`).join("")}</div>`;
+      if (!solo) h += `<div class="vs-list">${v.on.map((id) => vsRow(id, L)).join("")}${vsAddB(v)}</div>`;
+      else if (!P[0].ok) h += `<div class="vs-list">${vsRow("me", L)}</div>`;
+    } else if (!solo) {
+      h += `<div class="vs-list who">${P.map((p) => `<span>${vsHead(p.av)}<b>${escH(p.nm)}</b></span>`).join("")}${vsAddB(v)}</div>`;
+    }
+    return h + "</div>";
+  }
+  // exercises won today, one face each
+  function vsScore(v, res) {
+    const W = {};
+    for (const x of res) {
+      for (const [id, nm] of Object.entries(x.who || {})) {
+        W[id] = W[id] || { id, nm, n: 0 };
+        if (!x.lo.includes(id)) W[id].n++;
+      }
+    }
+    const L = Object.values(W).sort((a, b) => (a.id === "me" ? -1 : b.id === "me" ? 1 : b.n - a.n));
+    const top = Math.max(...L.map((x) => x.n));
+    return `<div class="vs-score n${Math.min(L.length, 6)}" aria-label="Games won today">${L.map((x) => `<div class="${x.n === top && top ? "first" : ""}">${vsHead((v.pp[x.id] || {}).av || vsWho(x.id).av, x.n === top && top ? "win" : "normal")}<b>${x.n}</b><small>${escH(x.nm)}</small></div>`).join("")}</div>`;
+  }
+
+  /* fun mode: any lift, any game, no bookkeeping */
+  function vsFunPage(v, solo, seg) {
+    const L = vsLift();
+    const { O, own } = vsLifts();
+    const P = v.on.map((id) => vsWho(id, L));
+    const me = [vsWho("me", L)];
+    const opt = (x) => `<option value="${escH(x.id)}"${x.id === L.id ? " selected" : ""}>${escH(vsName(x))}</option>`;
+    const same = P.every((p) => p.par === P[0].par);
+    let h = `<div class="vs-hero ${solo ? "solo" : ""}" aria-hidden="true">${
+      solo ? vsImg("boss-couch-smug", "b") + vsImg(`f-${me[0].av}-guard`, "a") : vsImg(`f-${me[0].av}-guard`, "a") + vsImg(`f-${(P.find((p) => !p.me) || { av: "max" }).av}-guard`, "b")
+    }</div>`;
+    h += seg;
+    h += `<h2 class="vs-h">${solo ? "Pick your<br>problem" : "Who’s suffering<br>with you?"}</h2>`;
+    h += '<p class="vs-rule">Any lift, any game. Nothing here goes into your workout.</p>';
+    h += `<label class="vs-ex"><span>Exercise</span><b>${escH(vsName(L))}</b><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg><select data-vsex aria-label="Exercise">${
+      own ? `<optgroup label="${S.sel === today() ? "Today’s workout" : "This workout"}">${O.slice(0, own).map(opt).join("")}</optgroup>` : ""
+    }${O.length > own ? `<optgroup label="Your other lifts">${O.slice(own).map(opt).join("")}</optgroup>` : ""}${O.length ? "" : opt(L)}</select></label>`;
+    if (solo) {
+      if (!me[0].ok) h += `<div class="vs-list">${vsRow("me", L)}</div>`;
+      return h + `<div class="vs-tiles">${VS_ONE.map((g) => vsTile(g, me)).join("")}</div>` + vsBest(v);
+    }
+    h += `<div class="vs-list">${v.on.map((id) => vsRow(id, L)).join("")}${vsAddB(v)}</div>`;
+    h += `<p class="vs-rule">${same && !L.ex.bw ? `<b>${P[0].par} reps for everyone</b>, each with their own weight. The most clean reps wins.` : "<b>Everyone gets their own number.</b> Whoever beats it by the most wins."}</p>`;
+    if (sickNow()) h += '<p class="vs-rule warn">You’re sick today. Be the referee, not the athlete.</p>';
+    h += `<div class="vs-tiles">${["fight", "race", "bomb", "prove", "quiz"].map((g) => vsTile(g, P)).join("")}</div>`;
+    h += `<button class="vs-wh" data-act="vsgame" data-v="wheel">${vsImg("wheel")}<span><b>The wheel of regret</b><small>Skip the sport, spin the penalty</small></span></button>`;
+    return h + vsShame(v);
   }
   // results with friends: who leads against whom, and the latest penalties
   function vsShame(v) {
@@ -10315,7 +10491,7 @@ service cloud.firestore {
     const bw = L.ex.bw;
     const m = p.me ? vsMine(L) : null;
     const st = CZ_step(L.ex);
-    const s = p.said || (m ? { w: m.w, r: m.r, q: "honest" } : { w: bw ? 0 : p.cw || Math.round((vsMine(L) || { w: 40 }).w / st) * st || 40, r: 8, q: "honest" });
+    const s = p.said || (p.me && L.k && p.ok ? { w: p.cw, r: p.par, q: "honest" } : m ? { w: m.w, r: m.r, q: "honest" } : { w: bw ? 0 : p.cw || Math.round((vsMine(L) || { w: 40 }).w / st) * st || 40, r: 8, q: "honest" });
     let { w, r } = s;
     let q = s.q || "honest";
     const say = () =>
@@ -10343,7 +10519,7 @@ service cloud.firestore {
                 .join("")}</div></div>`
         }
         <div class="vs-end"><p class="vs-real">${p.me ? "Your" : `${escH(p.nm)}’s`} real challenge: <b>${real()}</b></p>${vsBtn("ok", "Deal", "big")}
-        <div class="vs-links">${vsBtn("look", p.me ? "Change my character" : "Change the look", "txt")}${p.me ? (p.said ? vsBtn("auto", "Use my real sets", "txt") : "") : vsBtn("off", "Not playing today", "txt")}</div></div>`,
+        <div class="vs-links">${vsBtn("look", p.me ? "Change my character" : "Change the look", "txt")}${p.me ? (p.said ? vsBtn("auto", L.k ? "Use my target" : "Use my real sets", "txt") : "") : vsBtn("off", "Not playing today", "txt")}</div></div>`,
         {
           less(a) {
             if (a === "w") w = Math.max(bw ? 0 : st, w - st);
@@ -10369,7 +10545,7 @@ service cloud.firestore {
           ok() {
             vsSave((o) => {
               const x = (o.pp[id] = o.pp[id] || {});
-              x.said = { ...(x.said || {}), [L.id]: { w, r, q } };
+              x.said = { ...(x.said || {}), [L.id]: { w, r, q, ...(p.me ? { d: S.sel } : {}) } };
               x.av = x.av || p.av;
             });
             then();
@@ -10423,12 +10599,12 @@ service cloud.firestore {
   /* ---------- starting a game ---------- */
   function vsStart(g) {
     const L = vsLift();
-    const solo = !["fight", "race", "bomb", "prove", "wheel", "quiz"].includes(g);
+    const solo = VS_ONE.includes(g) || (g === "hold" && !!S.vsSolo);
     const v = vsDoc();
     const ids = solo ? ["me"] : v.on;
     const again = () => vsStart(g);
     if (g !== "wheel") {
-      const easy = g === "quiz";
+      const easy = g === "quiz" || g === "hold";
       if (!solo && ids.length < 2) return vsAdd(again, easy);
       const miss = !easy && ids.find((id) => !vsWho(id, L).ok);
       if (miss) return vsClaim(miss, again);
@@ -10439,16 +10615,17 @@ service cloud.firestore {
       P = S.vsDuel.map((id) => vsWho(id, L));
       S.vsDuel = null;
     }
-    const d = wkDay();
-    const left = L.k ? setsFor(d, L.ex, L.k) - okSetsOf(dayDoc(d), L.k).length : 3;
+    const d = L.k ? S.sel : today();
+    if (L.k) S.vsK = L.k; // it stays open until all its sets are done
     const G = {
       g,
+      d,
       at: Date.now(),
       ex: { id: L.id, n: vsName(L), bw: !!L.ex.bw },
-      k: L.k && !(dayDoc(d) || {}).done ? L.k : null,
+      k: L.k,
       key: L.k || L.id,
       ty: wkOf(d).type || "pull",
-      n: left < 1 ? 3 : Math.min(4, left),
+      n: L.k ? Math.min(6, vsLeft(d, L.it)) || 1 : 3,
       P: P.map(({ id, me, nm, av, an, cw, par }) => ({ id, me, nm, av, an, cw, par })),
     };
     if (VG[g].start(G) === false) return;
@@ -10514,13 +10691,14 @@ service cloud.firestore {
       if (lo) {
         const who = lo.length ? vsAnd(lo.map(vsNm)) : "Nobody";
         v.log.push({
-          d: wkDay(),
+          d: G.d,
           g: G.g,
+          ...(G.k ? { k: G.k } : {}),
           lo: lo.map((p) => p.id),
           who: Object.fromEntries(G.P.map((p) => [p.id, p.nm])),
           t: `${VS_GAMES[G.g].n.replace(/!$/, "")}. ${who}: ${vsPenN(pen).replace(/^[A-Z]/, (c) => c.toLowerCase())}`,
         });
-        v.log = v.log.slice(-40);
+        v.log = v.log.slice(-60);
       }
       if (best) best(v.best);
     });
@@ -10579,7 +10757,7 @@ service cloud.firestore {
       vsShow(
         "pay",
         `<div class="vs-stage${G.party ? " party" : ""}"><i class="vs-bg"></i><div class="vs-payers n${show.length} p-win">${show.map((p) => `<span>${vsImg(`f-${p.av}-win`)}</span>`).join("")}</div></div>
-        <div class="vs-pan"><h2>Honour restored</h2><p class="vs-note">${escH(vsAnd(lo.map(vsNm)))} may walk with ${lo.some((p) => p.me) ? "your" : "their"} ${lo.length > 1 ? "heads" : "head"} up again.</p>${vsBtn("ag", quiz ? "Next question" : back ? "Play again" : "Spin again", "big")}${quiz ? vsBtn("stop", "Stop here", "soft") : vsBtn("x", "Back to the workout", "soft")}</div>`,
+        <div class="vs-pan"><h2>Honour restored</h2><p class="vs-note">${escH(vsAnd(lo.map(vsNm)))} may walk with ${lo.some((p) => p.me) ? "your" : "their"} ${lo.length > 1 ? "heads" : "head"} up again.</p>${G.k ? vsOut(G) : vsBtn("ag", quiz ? "Next question" : back ? "Play again" : "Spin again", "big") + (quiz ? vsBtn("stop", "Stop here", "soft") : vsOut(G, "soft"))}</div>`,
         { ag: back || (() => VG.wheel.go(G)), stop: () => VG.quiz.end(G) },
         "game",
       );
@@ -10587,21 +10765,29 @@ service cloud.firestore {
       vsParty();
     }
   }
+  // the way out of a game: on to what comes next in the workout, or back to the games
+  function vsOut(G, cls = "big") {
+    if (!G.k) return vsBtn("x", "Back to the games", cls);
+    const it = vsDayEx(G.d).find((x) => x.k === G.k);
+    const left = it ? vsLeft(G.d, it) : 0;
+    const nx = left ? it : fxNext(G.d);
+    return vsBtn("x", nx ? `${left ? `${vsPl(left, "set")} left` : "Next"}: ${escH(nx.ex.n.split(" (")[0])}` : "That was the last one", cls + " nx");
+  }
   // the last panel of a game with friends: who pays, what, and the two ways out
   function vsBill(G, lo, pen, t, sub) {
     vsDone(G, lo, pen);
     vsDrop();
     const again = () => {
       if (G.g === "fight") S.vsDuel = G.P.map((p) => p.id); // the same two
-      // the same exercise too, even when today's sets of it are all done; until the game closes
-      if (!VX.pick) VX.pick = [S.vsK];
-      S.vsK = G.key;
+      // the same exercise too, until the game closes
+      if (!VX.pick) VX.pick = [S.vsX];
+      S.vsX = G.key;
       vsStart(G.g);
     };
     VX.act.pay = () => vsPay(G, lo, pen, again);
     VX.act.wheel = () => VG.wheel.go(G, lo);
     VX.act.again = again;
-    return `<p class="vs-lab">${t}</p><h2>${vsPenN(pen)}</h2><p class="vs-note">${sub}</p><div class="vs-2">${vsBtn("pay", "Pay up", "")}${vsBtn("wheel", "Spin the wheel", "soft")}</div>${vsBtn("again", "Rematch", "txt")}`;
+    return `<p class="vs-lab">${t}</p><h2>${vsPenN(pen)}</h2><p class="vs-note">${sub}</p><div class="vs-2">${vsBtn("pay", "Pay up", "")}${vsBtn("wheel", "Spin the wheel", "soft")}</div>${G.k ? vsOut(G, "txt") : vsBtn("again", "Rematch", "txt")}`;
   }
 
 
@@ -10754,7 +10940,6 @@ service cloud.firestore {
     },
   });
   const vsRec = (lg) => lg && lg.pr && vsAfter(1000, () => (vsSlam("NEW RECORD", 1300, "gold"), VSND.win(), vsParty()));
-  const vsLogged = (G) => (G.k ? "Your sets go into today’s workout" : "");
 
   const VG = {};
 
@@ -11202,6 +11387,190 @@ service cloud.firestore {
         } else vsAfter(200, () => VSND.lose());
       });
       vsRec(lg);
+    },
+  };
+
+  /* ---------- Statues: planks and holds against each other, and the exercises that shouldn't be a race ---------- */
+  VG.hold = {
+    start(G) {
+      const it = plan(G.d).find((x) => x.k === G.k);
+      const h = holdOf(it.ex);
+      Object.assign(G, {
+        st: "set",
+        i: 0,
+        sd: 0, // 1 on the second side
+        h: !!h,
+        two: !!h && holdSides(it.ex) === 2,
+        goal: h ? holdTarget(G.d, it.ex) : 0,
+        what: `${it.ex.r}${it.ex.per ? " " + it.ex.per : ""}`,
+        lift: !it.ex.chk, // a light lift: its weight and reps are written down
+        bad: G.P.map(() => 0),
+        hit: 0,
+        ps: /plank/i.test(it.ex.n) ? "plank" : "guard",
+      });
+      if (G.lift) Object.assign(G, vsGoal(G.k) || { w: G.P[0].cw || 0, r: G.P[0].par });
+    },
+    pics: (G) => ["bg-still", ...G.P.flatMap((p) => [`f-${p.av}-${G.ps}`, `f-${p.av}-ko`, `f-${p.av}-win`])],
+    solo: (G) => G.P.length === 1,
+    draw(G) {
+      if (G.st === "run") G.st = "set"; // a hold can't be picked up again halfway
+      vsKeep(G);
+      vsShow(
+        "pay",
+        `<div class="vs-stage still"><i class="vs-bg"></i>${vsDots(G)}<div class="vs-payers n${Math.min(3, G.P.length)} p-${G.ps}">${G.P.slice(0, 3).map((p) => `<span>${vsImg(`f-${p.av}-${G.ps}`)}</span>`).join("")}</div></div><div class="vs-pan"></div>`,
+        {
+          ...(G.lift ? vsSteps(G, vsStepOf(G)) : {}),
+          go: () => this.run(G),
+          now: () => this.on(G),
+          dn: (a, b) => this.down(G, +a, b),
+          bad: (a) => this.next(G, a === "" || a == null ? [] : [+a]),
+          ready: () => {
+            vsRestOff(G);
+            G.st = "set";
+            this.draw(G);
+          },
+        },
+        "game",
+      );
+      if (G.st === "rest") return this.rest(G);
+      this.pan(G);
+    },
+    pan(G) {
+      const side = G.two ? `, ${G.sd ? "right" : "left"} side` : "";
+      const top = `<p class="vs-lab">Set ${G.i + 1} of ${G.n}${side}</p><h2>${escH(G.ex.n)}</h2>`;
+      if (G.h) {
+        return vsPan(`${top}<p class="vs-note">Goal ${fmtS(G.goal)}. ${this.solo(G) ? "The statue has done this for 300 years." : "Whoever goes down first loses a point."}</p>${vsBtn("go", "Hold!", "big tall")}`);
+      }
+      const t = G.lift ? vsTwo(G) : `<p class="vs-note big"><b>${escH(G.what)}</b>, slow and clean.</p>`;
+      vsPan(
+        this.solo(G)
+          ? `${top}${t}${vsBtn("bad", "Set done", "big tall")}`
+          : `${top}${t}<p class="vs-lab c">All done? Who was the wobbliest?</p><div class="vs-downs">${G.P.map((p, i) => vsBtn("bad", escH(p.nm), "soft", i)).join("")}</div>${vsBtn("bad", "Nobody. Annoyingly clean", "txt")}`,
+      );
+    },
+    // five seconds to put the phone on the floor and get into position
+    run(G) {
+      G.st = "run";
+      G.t = 0;
+      G.dn = [];
+      unlockAudio();
+      let was = 6;
+      const to = Date.now() + 5000;
+      vsPan(`<p class="vs-lab">Get into position</p><div class="vs-cnt"><b>5</b><small>seconds</small></div>${vsBtn("now", "Start now", "soft")}`);
+      vsEvery(120, () => {
+        if (G.t0 || G.st !== "run") return;
+        const n = Math.ceil((to - Date.now()) / 1000);
+        if (n <= 0) return this.on(G);
+        if (n === was) return;
+        was = n;
+        $(".vs-cnt b", VX.s).textContent = n;
+        if (n <= 3) SND.count();
+      });
+    },
+    on(G) {
+      if (G.t0) return;
+      vsStopAll(); // the countdown
+      G.t0 = Date.now();
+      VSND.bell();
+      VX.s.classList.add("on");
+      vsPan(
+        `<div class="vs-cnt"><b>0</b><small>${this.solo(G) ? `goal ${fmtS(G.goal)}` : "seconds"}</small></div><p class="vs-lab c">${this.solo(G) ? "Tap when you’re down" : "Tap whoever goes down"}</p><div class="vs-downs">${G.P.map((p, i) => vsBtn("dn", p.me ? "I’m down" : escH(p.nm), this.solo(G) ? "big" : "soft", i)).join("")}</div>`,
+      );
+      vsEvery(200, () => {
+        if (!G.t0) return;
+        const n = Math.floor((Date.now() - G.t0) / 1000);
+        const b = $(".vs-cnt b", VX.s);
+        if (!b || b.textContent === String(n)) return;
+        b.textContent = n;
+        if (n === G.goal) {
+          VSND.coin();
+          $(".vs-cnt", VX.s).classList.add("hit");
+          if (this.solo(G)) $(".vs-cnt small", VX.s).textContent = "goal reached, keep going";
+        }
+      });
+    },
+    down(G, i, b) {
+      if (!G.t0 || G.dn.includes(i)) return;
+      const p = G.P[i];
+      G.dn.push(i);
+      b.disabled = true;
+      if (p.me) G.t = Math.max(1, Math.round((Date.now() - G.t0) / 1000));
+      if (G.dn.length === 1 && !this.solo(G)) G.bad[i]++;
+      VSND.thump();
+      const f = VX.s.querySelectorAll(".vs-payers span")[i];
+      if (f) {
+        $("img", f).src = vsPic(`f-${p.av}-ko`);
+        f.classList.add("ko");
+        vsShake($(".vs-stage", VX.s), 6, 240);
+      }
+      if (G.dn.length < G.P.length) return;
+      vsStopAll();
+      G.t0 = 0;
+      G.st = "set";
+      VX.s.classList.remove("on");
+      if (G.two) (G.tt = G.tt || [])[G.sd] = G.t;
+      if (G.t >= G.goal) G.hit++;
+      vsAfter(700, () => {
+        if (G.two && !G.sd) {
+          G.sd = 1;
+          return this.draw(G);
+        }
+        this.next(G, null);
+      });
+    },
+    // the set is over: written down, then the rest or the verdict
+    next(G, bad) {
+      if (G.busy) return;
+      if (G.lift && !G.r) return vsShake($(".vs-pan", VX.s), 6);
+      G.busy = 1;
+      if (bad) bad.forEach((i) => G.bad[i]++);
+      const me = G.P.some((p) => p.me);
+      const lg = !me ? null : G.lift ? vsLog(G, G.w, G.r) : vsLog(G, 0, 0, G.two ? { t: G.tt[0], t2: G.tt[1] } : G.h ? { t: G.t } : {});
+      G.i++;
+      G.sd = 0;
+      const end = G.i >= G.n;
+      G.st = end ? "end" : "rest";
+      vsRec(lg);
+      if (!end) vsRestOn(G, lg);
+      G.busy = 0;
+      if (end) return vsAfter(lg && lg.pr ? 1500 : 200, () => this.end(G));
+      this.draw(G);
+    },
+    rest(G) {
+      const w = G.bad.indexOf(Math.max(...G.bad));
+      const n = G.bad[w];
+      const line = this.solo(G)
+        ? "The statue hasn’t blinked. Show-off."
+        : !n
+          ? "Nobody has wobbled yet. Suspicious."
+          : `${G.P[w].me ? "You have" : `${escH(G.P[w].nm)} has`} wobbled ${n > 1 ? `${n} times` : "once"}.`;
+      vsRestPan(G, line);
+    },
+    end(G) {
+      vsRestOff(G);
+      const top = Math.max(...G.bad);
+      const lo = top ? G.P.filter((_, i) => G.bad[i] === top) : [];
+      const stage = (k) => VX.s.querySelectorAll(".vs-payers span").forEach((e, i) => {
+        e.classList.remove("ko");
+        $("img", e).src = vsPic(`f-${G.P[i].av}-${lo.includes(G.P[i]) ? "ko" : k}`);
+      });
+      vsShow("pay", `<div class="vs-stage still"><i class="vs-bg"></i><div class="vs-payers n${Math.min(3, G.P.length)} p-win">${G.P.slice(0, 3).map(() => `<span>${vsImg("f-ace-win")}</span>`).join("")}</div></div><div class="vs-pan"></div>`, {}, "game");
+      stage("win");
+      if (lo.length) {
+        VSND.stamp();
+        const r = "Statues don’t complain, by the way.";
+        const one = lo.length === 1;
+        return vsPan(vsBill(G, lo, { k: vsSwap(G.ty, "jump"), x: 8 + top * 2, r }, one ? `${lo[0].me ? "You were" : `${escH(lo[0].nm)} was`} the wobbliest` : "All equally wobbly", r));
+      }
+      vsDrop();
+      VSND.win();
+      vsParty();
+      const all = G.h ? G.hit >= G.n * (G.two ? 2 : 1) : true;
+      vsPan(
+        this.solo(G)
+          ? `<p class="vs-lab">${escH(G.ex.n)}</p><h2>${all ? "The statue blinked first" : "Close to marble"}</h2><p class="vs-note big">${all ? "Pigeons are already looking at you." : `Goal reached ${G.hit ? vsPl(G.hit, "time") : "zero times"}. The pigeons will wait.`}</p>${vsOut(G)}`
+          : `<p class="vs-lab">${escH(G.ex.n)}</p><h2>Museum quality</h2><p class="vs-note big">Nobody wobbled, so nobody pays.</p>${vsOut(G)}`,
+      );
     },
   };
 
@@ -11723,7 +12092,7 @@ service cloud.firestore {
         vsShow(
           "quiz",
           `<div class="vs-stage quiz fin"><div class="vs-bg"></div><div class="vs-tt"><h2>${none ? "Nobody knows it all" : W.length > 1 ? "A tie at the top" : W[0].me ? "You know it all" : `${escH(W[0].nm)} knows it all`}</h2></div><div class="vs-payers n${Math.min(3, W.length)} p-win">${W.slice(0, 3).map((p) => `<span>${vsImg(`f-${p.av}-win`)}</span>`).join("")}</div></div>
-          <div class="vs-pan"><div class="vs-rank${O.length > 3 ? " two" : ""}">${O.map((x) => `<div>${vsHead(x.p.av, x.s === hi && hi ? "win" : "normal")}<span><b>${escH(x.p.nm)}</b><small>${x.n ? `Paid ${x.n === 1 ? "once" : vsTimes(x.n).slice(2)}` : "Never paid"}</small></span><strong>${x.s}</strong></div>`).join("")}</div>${vsBtn("again", "Play again", "big")}${vsBtn("x", G.party ? "Back to the party" : "Back to the workout", "txt")}</div>`,
+          <div class="vs-pan"><div class="vs-rank${O.length > 3 ? " two" : ""}">${O.map((x) => `<div>${vsHead(x.p.av, x.s === hi && hi ? "win" : "normal")}<span><b>${escH(x.p.nm)}</b><small>${x.n ? `Paid ${x.n === 1 ? "once" : vsTimes(x.n).slice(2)}` : "Never paid"}</small></span><strong>${x.s}</strong></div>`).join("")}</div>${vsBtn("again", "Play again", "big")}${vsBtn("x", G.party ? "Back to the party" : "Back to the games", "txt")}</div>`,
           {
             again: () => {
               const H = { ...G, at: Date.now() };
@@ -11745,7 +12114,7 @@ service cloud.firestore {
   // your last session of this exercise, or your own claim when there is none
   function vsPast(G) {
     const L = { id: G.ex.id, k: G.k, ex: EXBY[G.ex.id] };
-    const h = lastBefore(L.id, wkDay());
+    const h = lastBefore(L.id, G.d);
     const said = ((vsDoc().pp.me || {}).said || {})[L.id];
     if (h && h.sets.some((q) => q.r)) return { d: h.date, sets: h.sets.filter((q) => q.r).map((q) => ({ w: q.w || 0, r: q.r })) };
     const x = said || { w: G.P[0].cw, r: G.P[0].par };
@@ -11782,8 +12151,9 @@ service cloud.firestore {
     up();
     vsEvery(250, up);
   }
+  // the numbers a set starts with: what Workout asks for it, else what you did last time
   const vsRep = (G) => {
-    const q = G.past[Math.min(G.i, G.past.length - 1)];
+    const q = vsGoal(G.k) || G.past[Math.min(G.i, G.past.length - 1)];
     G.w = q.w;
     G.r = q.r;
   };
@@ -11978,7 +12348,7 @@ service cloud.firestore {
       const nx = { couch: "clock", clock: "donut" }[G.b];
       vsAfter(1500, () => {
         VSND.win();
-        vsPan(`<p class="vs-lab">${B.n} is down</p><h2>${vsPick(["Flat as a pancake", G.b === "couch" ? "Not today, furniture" : "Not today", "Clean knockout"], G.at)}</h2><p class="vs-note big">${B.lost}${nx ? ` ${VS_BOSS[nx].n} just got nervous.` : ""}</p>${vsBtn("x", "Back to the workout", "big")}`);
+        vsPan(`<p class="vs-lab">${B.n} is down</p><h2>${vsPick(["Flat as a pancake", G.b === "couch" ? "Not today, furniture" : "Not today", "Clean knockout"], G.at)}</h2><p class="vs-note big">${B.lost}${nx ? ` ${VS_BOSS[nx].n} just got nervous.` : ""}</p>${vsOut(G)}`);
       });
     },
     lose(G) {
@@ -12103,7 +12473,7 @@ service cloud.firestore {
         if (w) vsDone(G, null, null, (b) => (b.ghost = (b.ghost || 0) + 1));
         vsAfter(1500, () => {
           VSND.win();
-          vsPan(`<p class="vs-lab">${escH(G.ex.n)}</p><h2>${w ? "Past you is history" : "Dead heat with a ghost"}</h2><p class="vs-note big">${w ? "It would be proud, if it had a face to be proud with." : "You matched it set for set. It wants a rematch next week."}</p>${vsBtn("x", "Back to the workout", "big")}`);
+          vsPan(`<p class="vs-lab">${escH(G.ex.n)}</p><h2>${w ? "Past you is history" : "Dead heat with a ghost"}</h2><p class="vs-note big">${w ? "It would be proud, if it had a face to be proud with." : "You matched it set for set. It wants a rematch next week."}</p>${vsOut(G)}`);
         });
       } else {
         const pen = { k: vsSwap(G.ty, "jump"), x: 10, r: "Past you counts. Out loud. From the past." };
@@ -12240,7 +12610,7 @@ service cloud.firestore {
       vsSlam("ESCAPED", 1400, "gold");
       vsParty();
       VSND.win();
-      vsAfter(1100, () => vsPan(`<p class="vs-lab">${m} metres ahead${m > best && best ? ", your best" : ""}</p><h2>Not on the menu</h2><p class="vs-note big">All your sets, no lazy rest. The T-rex is updating its CV.</p>${vsBtn("x", "Back to the workout", "big")}`));
+      vsAfter(1100, () => vsPan(`<p class="vs-lab">${m} metres ahead${m > best && best ? ", your best" : ""}</p><h2>Not on the menu</h2><p class="vs-note big">All your sets, no lazy rest. The T-rex is updating its CV.</p>${vsOut(G)}`));
     },
     eaten(G) {
       vsStopAll();
@@ -12390,7 +12760,7 @@ service cloud.firestore {
       this.pose("ko");
       VSND.win();
       vsParty();
-      vsPan(`<p class="vs-lab">${G.pot > best && best ? "Your best deal so far" : early ? "Smart. He hates that" : "Every deal kept"}</p><h2>${G.pot} coins</h2><p class="vs-note big">The devil owes you money. He pays in compliments: nice back.</p>${vsBtn("x", "Back to the workout", "big")}`);
+      vsPan(`<p class="vs-lab">${G.pot > best && best ? "Your best deal so far" : early ? "Smart. He hates that" : "Every deal kept"}</p><h2>${G.pot} coins</h2><p class="vs-note big">The devil owes you money. He pays in compliments: nice back.</p>${vsOut(G)}`);
     },
   };
 
@@ -16406,7 +16776,7 @@ service cloud.firestore {
 
   function vToday() {
     if (vsOn()) return vsPage();
-    if (S.sel !== wkDay()) S.vs = false; // another day opens on its workout, and so does today when you come back
+    S.vs = null; // another day opens on its workout, and so does this one when you come back
     if (focusOn()) {
       setHeader("Today", fShort(S.sel));
       return vFocus();
@@ -16422,7 +16792,7 @@ service cloud.firestore {
     setHeader(d === t ? "Today" : d < t ? "Looking back" : "Coming up", fShort(d));
     const live = liveNow(d);
     S.liveK = d + "|" + live;
-    let h = strip(d) + (d === wkDay() ? vsSwitch(0) : "");
+    let h = strip(d) + vsSwitch(0);
     let c2 = "";
     if (d === t) {
       if (IN_SAFARI) {
@@ -16518,7 +16888,7 @@ service cloud.firestore {
     plus: '<svg class="i" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg>',
   };
 
-  const focusOn = () => !!SET().ui.focus && !S.vs && S.tab === "today" && !S.edit && S.sel === wkDay();
+  const focusOn = () => !!SET().ui.focus && !vsOn() && S.tab === "today" && !S.edit && S.sel === wkDay();
 
   // which of the screens to draw
   function fxMode(d) {
@@ -16810,7 +17180,7 @@ service cloud.firestore {
     H.toggle("fx", on);
     H.toggle("fx-live", on && ["warm", "set", "rest", "end"].includes(S.fxM));
     const b = $("#fxbtn");
-    if (b) b.hidden = !(S.tab === "today" && S.sel === wkDay()) || !!S.vs;
+    if (b) b.hidden = !(S.tab === "today" && S.sel === wkDay()) || vsOn();
     if (!on) return;
     view.querySelectorAll(".fx-num input").forEach(fxPaint);
     // a long list opens on the exercise you're at
@@ -18745,9 +19115,26 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-27a";
+  const APP_VER = "2026-12-27b";
 
   const NEWS = [
+    {
+      v: "2026-12-27b",
+      d: "27 Dec",
+      items: [
+        [
+          "var(--push)",
+          "Versus plays your workout",
+          "Pick a day, open Versus, and you get exactly the exercises of that day, in the same order, with your targets from Workout. The sets you do are ticked there.",
+        ],
+        [
+          "var(--pull)",
+          "Fun mode",
+          "Any lift, any game, the quiz and the wheel. Nothing you do in fun mode goes into your workout.",
+        ],
+        ["var(--legs)", "Statues", "A new game for planks and holds: whoever goes down first pays."],
+      ],
+    },
     {
       v: "2026-12-27a",
       d: "27 Dec",
@@ -24667,7 +25054,8 @@ service cloud.firestore {
     }
     if (a === "vs") {
       if (b.closest("#sheet")) closeSheet();
-      S.vs = b.dataset.v === "1";
+      S.vs = b.dataset.v === "1" ? S.sel : null;
+      S.vsFun = false; // always opens on the exercises of the day
       render(!focusOn());
       return scrollTo(0, 0);
     }
@@ -24677,6 +25065,17 @@ service cloud.firestore {
       render(false);
       return scrollTo(0, y);
     }
+    if (a === "vsfun" || a === "vspick" || a === "vsgpick") {
+      if (a === "vsfun") S.vsFun = b.dataset.v === "1";
+      else if (a === "vspick") S.vsK = b.dataset.v;
+      else S.vsG = { ...(S.vsG || {}), [b.dataset.k]: b.dataset.v };
+      const y = a === "vsfun" ? 0 : scrollY;
+      render(false);
+      scrollTo(0, y);
+      const e = a === "vspick" && $(".vs-now");
+      if (e) e.scrollIntoView({ behavior: REDUCED ? "auto" : "smooth", block: "nearest" });
+      return;
+    }
     if (a === "vsgame") {
       return vsStart(b.dataset.v);
     }
@@ -24684,7 +25083,7 @@ service cloud.firestore {
       return vsClaim(b.dataset.v, vsClose);
     }
     if (a === "vsadd") {
-      return vsAdd(vsClose);
+      return vsAdd(vsClose, !vsFun() && vsCalm(vsLift().ex));
     }
     if (a === "vscont") {
       const G = vsOpenGame();
@@ -26707,7 +27106,7 @@ service cloud.firestore {
       S.exSel = el.value;
       softRenderAnim();
     } else if (el.dataset.vsex != null) {
-      S.vsK = el.value;
+      S.vsX = el.value;
       el.blur();
       const y = scrollY;
       render(false);
