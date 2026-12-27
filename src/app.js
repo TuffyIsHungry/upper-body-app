@@ -19,6 +19,7 @@
  *   gar* ...................... Garmin sleep sync
  *   xpParts, levelOf, trophies  points, levels, trophies, physique
  *   yr*, openYear ............. "Your 2026": the year as five stories, and its picture to share
+ *   VS*, vs*, VG ............. Versus: the games with friends and alone, behind the Today tab
  *   render, go, onResume ...... drawing the screens, tabs, coming back to the app
  */
 window.__ps = performance.now(); // when the app's code starts: everything before is the phone loading the page
@@ -8634,7 +8635,7 @@ service cloud.firestore {
   }
 
   function fxWait(t, e = 0) {
-    if (e < 40 && document.querySelector("#lvfx,.qchest,.trfx,.yrx")) {
+    if (document.querySelector(".vsx") || (e < 40 && document.querySelector("#lvfx,.qchest,.trfx,.yrx"))) {
       return setTimeout(() => fxWait(t, e + 1), 500);
     }
     t();
@@ -9628,6 +9629,2771 @@ service cloud.firestore {
   }
   const yrBtn = (y) =>
     `<button class="yr-b" data-act="yropen" data-v="${y}"><span><b>Your ${y}${yrSoFar(y) ? " so far" : ""}</b><small>${yrStats(y).wo} workouts, one very tired hippo</small></span>${yrArt("hippo")}</button>`;
+
+  /* ================= Versus: the fun side of Today =================
+     A second page behind the Today tab (S.vs). It takes the exercise you are doing, works out a fair challenge for everybody
+     (their own weight, the same number of reps) and plays a game on it. The loser does something sweaty.
+     vs*  ...... shared: players, challenge, sets logged into your workout, screens, sounds, sparks
+     VG.* ...... the games: fight, race, bomb, prove, quiz (with friends), boss, ghost, dino, devil (alone), and wheel
+     The quiz (VS_Q) can be played at a party: body weight penalties, and nothing at all is written down.
+     Settings "vs" keeps the friends you typed in, who plays, the results. "aub.vsg" keeps the game being played, so that
+     locking the phone between two sets loses nothing. Pictures: vs/*.webp, only loaded when Versus is opened. */
+  const VS_DIR = "../vs/"; // the build turns this into "vs/"
+  const vsPic = (n) => `${VS_DIR}${n}.webp`;
+  const VS_AVS = ["ace", "max", "lea", "sam", "kim", "zed"];
+  const VS_ANS = ["hippo", "cow", "shark", "snail", "duck", "trex"];
+  const VS_AN_N = { hippo: "the hippo", cow: "the cow", shark: "the shark", snail: "the snail", duck: "the duck", trex: "the T-rex" };
+  const VS_AC = { ace: "#2F7DFF", max: "#FF7A2E", lea: "#2FB457", sam: "#8B5CF6", kim: "#F2447E", zed: "#F0B21B" };
+  const VS_R = 8; // everybody aims for this many reps, each with their own weight
+  const VS_TRUST = { honest: ["Honest", 1], optimist: ["Optimist", 0.95], fisherman: ["Fisherman", 0.86] };
+  const VS_NICK = [
+    "The Elevator",
+    "Just Warming Up",
+    "Leg Day Tomorrow",
+    "The Human Shaker",
+    "Captain Creatine",
+    "The Quiet Grunter",
+    "Doctor Pump",
+    "Sore Since Monday",
+    "The Towel Thief",
+    "Best Friend of the Mirror",
+    "Two More, I Swear",
+    "The Loud Exhale",
+  ];
+  const VS_GAMES = {
+    fight: { n: "Fight night", s: "2 players", min: 2, max: 2 },
+    race: { n: "Zoo race", s: "2 to 6 players", min: 2, max: 6 },
+    bomb: { n: "The bomb", s: "2 to 6 players", min: 2, max: 6 },
+    prove: { n: "Prove it!", s: "2 to 6 players", min: 2, max: 6 },
+    quiz: { n: "Know-it-all", s: "Guess the number. At the gym or at a party", min: 2, max: 6 },
+    boss: { n: "Boss fight", s: "Empty its life bar" },
+    ghost: { n: "Your ghost", s: "Beat last time’s you" },
+    dino: { n: "Run!", s: "Rest too long, get eaten" },
+    devil: { n: "The deal", s: "One more rep, says he" },
+  };
+  const vsPick = (L, seed) => L[Math.abs(seed == null ? Math.floor(Math.random() * L.length) : seed) % L.length];
+  const vsHash = (s) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const vsPl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const vsImg = (n, cls = "") => `<img class="${cls}" src="${vsPic(n)}" alt="" draggable="false">`;
+  const vsHead = (av, mood = "normal", cls = "") => vsImg(`h-${av}-${mood}`, "vs-hd " + cls);
+
+  /* ---------- who plays, and what a fair challenge is ---------- */
+  const vsDoc = () => ({ pp: {}, on: ["me"], log: [], best: {}, ...((S.docs.settings || {}).vs || {}) });
+  function vsSave(f) {
+    const v = JSON.parse(JSON.stringify(vsDoc()));
+    f(v);
+    S.docs.settings = { ...(S.docs.settings || {}), vs: v };
+    touch("settings");
+  }
+  // everything you can play with: today's exercises first, then every other lift you have in your log
+  function vsLifts() {
+    const d = wkDay();
+    const T = wkOf(d).rest
+      ? []
+      : plan(d)
+          .filter((it) => !it.skip && !it.ex.chk)
+          .map((it) => ({ id: it.ex.id, k: it.k, ex: it.ex }));
+    const seen = new Set(T.map((x) => x.id));
+    const O = Object.keys(EXBY)
+      .filter((id) => !seen.has(id) && !EXBY[id].chk && exHistAll(id).length)
+      .map((id) => ({ id, k: null, ex: EXBY[id] }));
+    return { T, O };
+  }
+  function vsLift() {
+    const { T, O } = vsLifts();
+    const d = wkDay();
+    const pick = S.vsK && [...T, ...O].find((x) => (x.k || x.id) === S.vsK);
+    if (pick) return pick;
+    const cur = T.length ? fxNext(d) : null;
+    return (cur && T.find((x) => x.k === cur.k)) || T[0] || O[0] || { id: "lpd", k: null, ex: EXBY.lpd };
+  }
+  const vsName = (L) => L.ex.n.split(" (")[0];
+  // your own level: today's sets when there are some, else the last session that counts
+  function vsMine(L) {
+    const d = wkDay();
+    const now = L.k ? okSetsOf(dayDoc(d), L.k).filter((q) => q.r) : [];
+    const h = now.length ? null : lastBefore(L.id, d);
+    const sets = now.length ? now : h ? h.sets : [];
+    if (!sets.length) return null;
+    const b = sets.reduce((a, q) => (score(L.ex, q.w, q.r) > score(L.ex, a.w, a.r) ? q : a));
+    return { w: b.w || 0, r: b.r || 0, src: now.length ? "From today’s sets" : `From your sets on ${fDM(h.date)}` };
+  }
+  // the challenge: a weight that makes 8 reps hard but fair (2% more than what they can do, less if we don't believe them)
+  function vsFair(L, w, r, q = 1) {
+    if (L.ex.bw) return { cw: w || 0, par: Math.max(3, Math.round(r * q)) };
+    const st = CZ_step(L.ex);
+    const e = w * (1 + Math.min(r, 20) / 30) * q * 1.02;
+    const cw = Math.max(st, Math.round(e / (1 + VS_R / 30) / st) * st);
+    // light weights move in big steps: when the plates can't be fair, the reps are
+    const fit = Math.round(30 * (e / cw - 1));
+    return { cw, par: Math.abs(fit - VS_R) >= 2 ? Math.min(15, Math.max(4, fit)) : VS_R };
+  }
+  const vsW = (p, bw) => (bw ? (p.cw ? `+${kg(p.cw)} kg` : "Body weight") : `${kg(p.cw)} kg`);
+  const vsCh = (p, bw) => `${vsW(p, bw)} × ${p.par}`;
+  function vsApp(id) {
+    const f = (FBS.list || []).some((x) => x.fid === id) && FBS.prof && FBS.prof[id];
+    return f || null;
+  }
+  function vsWho(id, L = vsLift()) {
+    const v = vsDoc();
+    const p = v.pp[id] || {};
+    const me = id === "me";
+    const app = me ? null : vsApp(id);
+    const taken = v.on.filter((x) => x !== id).map((x) => (v.pp[x] || {}).av);
+    const free = VS_AVS.filter((a) => !taken.includes(a));
+    const o = {
+      id,
+      me,
+      app: !!app,
+      nm: me ? "You" : p.nm || (app ? lbFirst({ name: app.name }) : "Friend"),
+      av: p.av || (me ? "ace" : vsPick(free.length ? free : VS_AVS, vsHash(id))),
+      an: p.an || null,
+      src: "",
+      cw: null,
+      par: VS_R,
+    };
+    const said = (p.said || {})[L.id];
+    if (said) {
+      Object.assign(o, vsFair(L, said.w, said.r, VS_TRUST[said.q || "honest"][1]));
+      o.src = `${me ? "You say" : "Says"} ${L.ex.bw ? "" : kg(said.w) + " × "}${said.r}${L.ex.bw ? " reps" : ""}`;
+      o.said = said;
+    } else if (me) {
+      const m = vsMine(L);
+      if (m) {
+        const weak = L.k && feelNow(wkDay(), L.k) === 1;
+        Object.assign(o, vsFair(L, m.w, m.r, weak ? 0.95 : 1));
+        o.src = weak ? m.src + ", 5% lighter" : m.src;
+      }
+    } else if (app && app.lifts && app.lifts[L.id] && app.lifts[L.id].r) {
+      const x = app.lifts[L.id];
+      Object.assign(o, vsFair(L, x.w || 0, x.r));
+      o.src = `From ${o.nm}’s app`;
+    }
+    o.ok = o.cw != null;
+    return o;
+  }
+  // a set you did in a game goes into today's workout, like a tick on the Today page
+  function vsLog(G, w, r) {
+    const d = wkDay();
+    if (!G.k || !(r > 0)) return null;
+    const it = plan(d).find((x) => x.k === G.k && !x.skip);
+    const doc = ensureDay(d);
+    if (!it || doc.done) return null;
+    const ex = it.ex;
+    const arr = doc.ex[G.k] || (doc.ex[G.k] = []);
+    let i = 0;
+    while (arr[i] && arr[i].ok) i++;
+    if (i >= setsFor(d, ex, G.k)) doc.xs = { ...(doc.xs || {}), [G.k]: xsets(d, G.k) + 1 };
+    while (arr.length <= i) arr.push(null);
+    const fe = feelNow(d, G.k);
+    const st = { ...(arr[i] || {}), w: ex.bw && !w ? null : w, r, ok: true };
+    // like a tick on Today: the first set keeps how fresh you were, the coach learns from it
+    if (!ex.chk && !holdOf(ex) && !arr.some((x) => x && x.ok)) {
+      const P = d === today() ? CZ_plan(d, it) : null;
+      const pf = CZ_pre(d, G.k);
+      if (P && P.df) st.df = Math.round(P.df * 1000) / 1000;
+      if (pf != null) st.pf = P && P.pf != null ? P.pf : pf;
+    }
+    if (fe) Object.assign(st, { h: fe, ha: 1 });
+    const prev = bestBefore(ex, d);
+    const best = Math.max(0, ...arr.filter((x, j) => x && x.ok && x.pr && j !== i).map((x) => score(ex, x.w, x.r)));
+    const sc = score(ex, st.w, r);
+    if (prev > 0 && sc > prev + 0.01 && sc > best) st.pr = true;
+    arr[i] = st;
+    liveTick(doc, d);
+    touch("d" + d);
+    VX.dirty = true;
+    return { i, pr: !!st.pr, ex, d };
+  }
+  // the real rest of the exercise; the app's own timer runs underneath, so the phone still rings when it's locked
+  function vsRestOn(G, lg) {
+    const ex = G.k ? slotEx(wkDay(), +G.k.split("@")[1]) : EXBY[G.ex.id];
+    const sec = Math.max(30, ((ex && ex.rest) || 90) + (SET().rest.adj || 0));
+    G.rest = Date.now() + sec * 1000;
+    G.restN = sec;
+    if (lg) {
+      startTimer(ex.rest, ex.n, TYPES[wkOf(lg.d).type], { id: ex.id, d: lg.d, s: [G.k, lg.i] });
+    }
+  }
+  function vsRestOff(G) {
+    G.rest = 0;
+    if (T) endTimer();
+  }
+
+  /* ---------- the screen the games are played on ---------- */
+  const VX = { el: null, s: null, act: {}, tm: new Set(), iv: new Set(), G: null, pics: {}, dirty: false };
+  const vsAfter = (ms, f) => {
+    const t = setTimeout(
+      () => {
+        VX.tm.delete(t);
+        if (VX.el) f();
+      },
+      REDUCED ? Math.min(ms, 700) : ms,
+    );
+    VX.tm.add(t);
+    return t;
+  };
+  const vsEvery = (ms, f) => {
+    const t = setInterval(() => VX.el && f(), ms);
+    VX.iv.add(t);
+    return t;
+  };
+  const vsStopAll = () => {
+    VX.tm.forEach(clearTimeout);
+    VX.iv.forEach(clearInterval);
+    VX.tm.clear();
+    VX.iv.clear();
+  };
+  const vsAnim = (el, kf, o) => (el && !REDUCED && el.animate ? el.animate(kf, { easing: "ease-out", ...o }) : null);
+  // pictures are decoded before they are shown, and kept, so that a change of pose never flashes
+  const vsLoad = (L) =>
+    Promise.all(
+      [...new Set(L)].map(
+        (n) =>
+          VX.pics[n] ||
+          (VX.pics[n] = new Promise((ok) => {
+            const i = new Image();
+            i.onerror = ok;
+            i.src = vsPic(n);
+            VX.keep = VX.keep || [];
+            VX.keep.push(i);
+            (i.decode ? i.decode() : Promise.resolve()).then(ok, ok);
+          })),
+      ),
+    );
+  // the first time you open Versus, every picture is fetched quietly: the gym's basement has no network
+  const VS_SET = "2"; // change it when pictures are added
+  function vsWarm() {
+    if (VX.warm || !navigator.serviceWorker || !navigator.serviceWorker.controller || lsGet("aub.vspics") === VS_SET) return;
+    VX.warm = true;
+    const x = (L, P) => L.flatMap((a) => P.map((b) => `${a}-${b}`));
+    const L = [
+      ...x(["bg"], ["arena", "stadium", "bunker", "table", "jungle", "hell", "gym", "quiz", "party"]),
+      ...x(["f"], x(VS_AVS, ["guard", "punch", "hit", "win", "ko", "run", "sit", "jump", "plank", "crawl", "push", "plate", "hand", "flam", "crab", "dance", "low"])),
+      ...x(["f"], x(["dev"], ["offer", "win", "ko"])),
+      ...x(["h"], x(VS_AVS, ["normal", "smug", "shock", "win", "dizzy", "soot", "panic"])),
+      "h-dev-angry",
+      ...x(["a"], VS_ANS),
+      ...x(["b"], ["calm", "worry", "panic"]),
+      ...x(["boss"], x(Object.keys(VS_BOSS), ["smug", "angry", "shock", "dizzy"])),
+      ...["owl", "owl-quiz", "fish", "boom", "wheel", "hub", "pointer"],
+    ];
+    const next = () => {
+      const n = L.shift();
+      if (!n) return lsSet("aub.vspics", VS_SET);
+      return fetch(vsPic(n)).then((r) => r.ok && r.blob().then(next)).catch(() => (VX.warm = false));
+    };
+    setTimeout(() => [0, 1, 2].forEach(next), 1500);
+  }
+  function vsOpen() {
+    if (VX.el) return;
+    const back = document.activeElement;
+    const el = document.createElement("div");
+    el.id = "vsx";
+    el.className = "vsx";
+    el.tabIndex = -1;
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-modal", "true");
+    el.setAttribute("aria-label", "Versus");
+    el.innerHTML = `<div class="vs-in"><div class="vs-s"></div><canvas class="vs-cv" aria-hidden="true"></canvas><button class="vs-x" data-v="x" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>`;
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-v]");
+      if (!b || b.disabled) return;
+      if (b.dataset.v === "x") return vsClose();
+      const f = VX.act[b.dataset.v];
+      if (f) f(b.dataset.a, b);
+    });
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") vsClose();
+    });
+    document.body.appendChild(el);
+    document.documentElement.classList.add("vs-open");
+    VX.el = el;
+    VX.back = back;
+    VX.s = $(".vs-s", el);
+    el.focus({ preventScroll: true });
+  }
+  function vsClose() {
+    const el = VX.el;
+    if (!el) return;
+    vsStopAll();
+    cancelAnimationFrame(VX.raf);
+    VX.parts = [];
+    VX.el = null;
+    VX.keep = null;
+    VX.pics = {};
+    if (VX.pick) S.vsK = VX.pick[0];
+    VX.pick = null;
+    document.documentElement.classList.remove("vs-open");
+    el.classList.add("out");
+    setTimeout(() => el.remove(), REDUCED ? 0 : 220);
+    const d = wkDay();
+    const doc = dayDoc(d);
+    const c = counts(d);
+    // the last set of the day was done in a game
+    if (VX.dirty && doc && !doc.done && c.tot && c.ok === c.tot) {
+      doc.done = true;
+      touch("d" + d);
+      celebrate();
+    }
+    VX.dirty = false;
+    if (S.tab === "today") softRender();
+    if (VX.back && VX.back.isConnected) VX.back.focus({ preventScroll: true });
+  }
+  // a new screen: g sets the colours, html fills it, act answers the taps (data-v)
+  function vsShow(g, html, act = {}, cls = "") {
+    vsOpen();
+    vsStopAll();
+    VX.act = act;
+    VX.el.dataset.g = g;
+    VX.s.className = "vs-s " + cls;
+    VX.s.innerHTML = html;
+    if (!REDUCED) VX.s.classList.add("vs-new");
+  }
+  async function vsReady(L) {
+    const need = L.filter((n) => !VX.pics[n]);
+    if (!need.length) return;
+    vsOpen();
+    const el = VX.el;
+    let slow = setTimeout(() => {
+      if (VX.el === el) vsShow("load", `<p class="vs-wait">${vsPick(["Waking up the crowd…", "Tying everybody’s shoelaces…", "Chalk. We need more chalk."])}</p>`);
+    }, 180);
+    await Promise.race([vsLoad(L), sleep(9000)]);
+    clearTimeout(slow);
+  }
+  const vsBtn = (v, t, cls = "", a = "") => `<button class="vs-b ${cls}" data-v="${v}"${a !== "" ? ` data-a="${a}"` : ""}>${t}</button>`;
+  const VS_MIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12h13"/></svg>';
+  const VS_PLU = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>';
+  // a big number with a button on each side; a = which one, when there are several on the screen
+  const vsStep = (a, n, unit, cls = "") =>
+    `<div class="vs-st ${cls}" data-st="${a}"><button data-v="less" data-a="${a}" aria-label="Less: ${unit}">${VS_MIN}</button><span><b>${n}</b><small>${unit}</small></span><button data-v="more" data-a="${a}" aria-label="More: ${unit}">${VS_PLU}</button></div>`;
+  function vsNum(a, n, up) {
+    const b = $(`[data-st="${a}"] b`, VX.s);
+    if (!b) return;
+    b.textContent = n;
+    vsAnim(b, [{ transform: `translateY(${up ? 8 : -8}px)` }, { transform: "none" }], { duration: 140 });
+  }
+  const vsKeep = (G) => {
+    VX.G = G;
+    lsSet("aub.vsg", JSON.stringify(G));
+  };
+  const vsDrop = () => {
+    VX.G = null;
+    lsSet("aub.vsg", "");
+  };
+  // a game left open less than 3 hours ago
+  function vsOpenGame() {
+    try {
+      const G = JSON.parse(lsGet("aub.vsg") || "null");
+      return G && VG[G.g] && Date.now() - G.at < 3 * 3600e3 ? G : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /* ---------- noise and sparks ---------- */
+  const VSND = {
+    noise(dur, f0, f1, gain, at = 0) {
+      const c = SND.ctx;
+      if (!c || !SND.ok("done")) return;
+      const n = Math.floor(c.sampleRate * dur);
+      const b = c.createBuffer(1, n, c.sampleRate);
+      const a = b.getChannelData(0);
+      for (let i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+      const s = c.createBufferSource();
+      const q = c.createBiquadFilter();
+      const g = c.createGain();
+      s.buffer = b;
+      q.type = "lowpass";
+      q.frequency.setValueAtTime(f0, c.currentTime + at);
+      q.frequency.exponentialRampToValueAtTime(f1, c.currentTime + at + dur);
+      g.gain.value = gain * SET().snd.vol;
+      s.connect(q).connect(g).connect(c.destination);
+      s.start(c.currentTime + at);
+    },
+    n(...a) {
+      if (SND.ok("done")) SND.note(...a);
+    },
+    tap() {
+      SND.tick();
+    },
+    punch(big) {
+      this.noise(big ? 0.3 : 0.18, 2600, 180, big ? 0.9 : 0.6);
+      this.n(150, 0, 0.24, "sine", 0.55, 48);
+    },
+    bell() {
+      for (const t of [0, 0.22]) {
+        this.n(1180, t, 0.9, "triangle", 0.2);
+        this.n(2790, t, 0.5, "sine", 0.07);
+      }
+    },
+    boom() {
+      this.noise(1.3, 1800, 60, 1.3);
+      this.n(90, 0, 1, "sine", 0.7, 28);
+    },
+    whoosh() {
+      this.noise(0.28, 500, 2400, 0.25);
+    },
+    win() {
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => this.n(f, i * 0.09, 0.4, "triangle", 0.22));
+    },
+    lose() {
+      [392, 370, 349, 311].forEach((f, i) => this.n(f, i * 0.2, i === 3 ? 0.8 : 0.22, "sawtooth", 0.07));
+    },
+    stamp() {
+      this.noise(0.12, 900, 120, 0.9);
+      this.n(110, 0, 0.18, "sine", 0.5, 50);
+    },
+    thump() {
+      this.n(70, 0, 0.3, "sine", 0.6, 34);
+      this.noise(0.14, 300, 60, 0.4);
+    },
+    coin() {
+      this.n(987.8, 0, 0.09, "square", 0.05);
+      this.n(1318.5, 0.08, 0.3, "square", 0.05);
+    },
+    tick(hi) {
+      this.n(hi ? 1500 : 1100, 0, 0.035, "square", 0.05);
+    },
+  };
+  // little things flying out of (x, y), given in % of the screen: stars, dots, confetti, smoke
+  function vsSparks(x, y, o = {}) {
+    if (REDUCED || !VX.el) return;
+    const cv = $(".vs-cv", VX.el);
+    const W = cv.clientWidth;
+    const H = cv.clientHeight;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    if (cv.width !== W * dpr) {
+      cv.width = W * dpr;
+      cv.height = H * dpr;
+    }
+    const cols = o.cols || ["#FFD23D", "#FF7A2E", "#FFFFFF"];
+    VX.parts = VX.parts || [];
+    for (let i = 0; i < (o.n || 18); i++) {
+      const a = o.dir == null ? Math.random() * 6.283 : o.dir + (Math.random() - 0.5) * (o.spread || 1);
+      const v = (o.v || 7) * (0.35 + Math.random() * 0.75);
+      VX.parts.push({
+        x: (x / 100) * W + (Math.random() - 0.5) * (o.wide || 0),
+        y: (y / 100) * H,
+        vx: Math.cos(a) * v,
+        vy: Math.sin(a) * v,
+        g: o.g == null ? 0.28 : o.g,
+        s: (o.s || 8) * (0.5 + Math.random() * 0.8),
+        r: Math.random() * 6.28,
+        w: (Math.random() - 0.5) * 0.35,
+        c: vsPick(cols),
+        k: o.k || "star",
+        t: 0,
+        l: (o.life || 48) * (0.6 + Math.random() * 0.6),
+      });
+    }
+    if (VX.run) return;
+    VX.run = true;
+    const cx = cv.getContext("2d");
+    let was = performance.now();
+    const step = (now) => {
+      const f = Math.min(3, (now - was) / 16.7);
+      was = now;
+      cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cx.clearRect(0, 0, W, H);
+      VX.parts = (VX.parts || []).filter((p) => (p.t += f) < p.l && p.y < H + 30);
+      for (const p of VX.parts) {
+        p.vy += p.g * f;
+        p.vx *= 0.985;
+        p.x += p.vx * f;
+        p.y += p.vy * f;
+        p.r += p.w * f;
+        const q = p.t / p.l;
+        cx.save();
+        cx.translate(p.x, p.y);
+        cx.rotate(p.r);
+        cx.globalAlpha = p.k === "smoke" ? 0.5 * (1 - q) : Math.min(1, (1 - q) * 2.4);
+        cx.fillStyle = p.c;
+        cx.beginPath();
+        if (p.k === "star") {
+          for (let i = 0; i < 10; i++) {
+            const R = i % 2 ? p.s * 0.45 : p.s;
+            cx.lineTo(Math.sin((i * Math.PI) / 5) * R, -Math.cos((i * Math.PI) / 5) * R);
+          }
+        } else if (p.k === "paper") {
+          cx.rect(-p.s / 2, (-p.s / 4) * Math.cos(p.t * 0.2), p.s, (p.s / 2) * Math.cos(p.t * 0.2));
+        } else {
+          cx.arc(0, 0, p.k === "smoke" ? p.s * (0.6 + q * 1.6) : p.s * 0.5, 0, 6.29);
+        }
+        cx.fill();
+        cx.restore();
+      }
+      if (VX.parts.length && VX.el) VX.raf = requestAnimationFrame(step);
+      else {
+        cx.clearRect(0, 0, W, H);
+        VX.run = false;
+      }
+    };
+    VX.raf = requestAnimationFrame(step);
+  }
+  const vsParty = () => {
+    const cols = ["#FF6420", "#2F7DFF", "#FFC933", "#F2447E", "#35C46D", "#FFFFFF"];
+    for (const [x, dir] of [
+      [0, -1.05],
+      [100, -2.1],
+    ])
+      vsSparks(x, 62, { n: 46, cols, k: "paper", v: 15, dir, spread: 0.8, s: 11, life: 120, g: 0.2 });
+  };
+  const vsShake = (el, px = 9, ms = 340) =>
+    vsAnim(
+      el,
+      [0, 1, -0.9, 0.7, -0.5, 0.25, 0].map((k, i) => ({ transform: `translate(${k * px}px,${(i % 2 ? -1 : 1) * k * px * 0.5}px)` })),
+      { duration: ms },
+    );
+  const vsFlash = (col = "#fff", ms = 160) => {
+    if (REDUCED || !VX.el) return;
+    const f = document.createElement("i");
+    f.className = "vs-fl";
+    f.style.background = col;
+    VX.el.firstChild.appendChild(f);
+    f.animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: ms }).onfinish = () => f.remove();
+  };
+  // a word slammed on the screen, gone by itself
+  function vsSlam(t, ms = 900, cls = "") {
+    const w = document.createElement("div");
+    w.className = "vs-slam " + cls;
+    w.innerHTML = `<b>${t}</b>`;
+    VX.s.appendChild(w);
+    setTimeout(() => w.remove(), ms);
+  }
+
+
+  /* ---------- the Versus page (inside Today) ---------- */
+  const vsCan = () => S.tab === "today" && S.sel === wkDay();
+  const vsOn = () => !!S.vs && vsCan();
+  const vsSwitch = (on) =>
+    `<div class="vs-sw" role="group" aria-label="Workout or Versus"><button data-act="vs" data-v="0" aria-pressed="${!on}">Workout</button><button data-act="vs" data-v="1" aria-pressed="${!!on}">Versus</button></div>`;
+  function vsTile(g, pic) {
+    const x = VS_GAMES[g];
+    return `<button class="vs-t t-${g}" data-act="vsgame" data-v="${g}"><span class="vs-tp" aria-hidden="true">${pic}</span><span class="vs-tn"><b>${x.n}</b><small>${x.s}</small></span></button>`;
+  }
+  function vsRow(id, L) {
+    const p = vsWho(id, L);
+    const bw = L.ex.bw;
+    return `<button class="vs-p" data-act="vsp" data-v="${escH(id)}">${vsHead(p.av, p.me ? "normal" : "smug")}<span class="vs-pn"><b>${escH(p.nm)}</b><small class="${p.said || !p.ok ? "ask" : ""}">${p.ok ? escH(p.src) : p.me ? "What can you do? Tap to say" : `What can ${escH(p.nm)} do?`}</small></span>${
+      p.ok
+        ? `<span class="vs-pw"><b>${bw ? (p.cw ? "+" + kg(p.cw) : p.par) : kg(p.cw)}</b><small>${bw ? (p.cw ? `kg × ${p.par}` : "reps") : p.par === VS_R ? "kg" : `kg × ${p.par}`}</small></span>`
+        : '<span class="vs-pw"><b>?</b></span>'
+    }</button>`;
+  }
+  function vsPage() {
+    const v = vsDoc();
+    const L = vsLift();
+    const { T: A, O } = vsLifts();
+    const solo = !!S.vsSolo;
+    const G = vsOpenGame();
+    const P = v.on.map((id) => vsWho(id, L));
+    const opt = (x) => `<option value="${escH(x.k || x.id)}"${(x.k || x.id) === (L.k || L.id) ? " selected" : ""}>${escH(x.ex.n.split(" (")[0])}</option>`;
+    const same = P.every((p) => p.par === VS_R);
+    setHeader("Today", solo ? "You vs you" : "Versus");
+    vsWarm();
+    S.fxM = null;
+    S.liveK = S.sel + "|" + liveNow(S.sel);
+    let h = `<section class="vsp${solo ? " solo" : ""}">${vsSwitch(1)}`;
+    if (G) {
+      h += `<button class="vs-go-on" data-act="vscont"><span><b>${VS_GAMES[G.g].n}</b><small>Still running. Pick up where you left</small></span><i>Continue</i></button>`;
+    }
+    h += `<div class="vs-hero ${solo ? "solo" : ""}" aria-hidden="true">${
+      solo
+        ? vsImg("boss-couch-smug", "b") + vsImg(`f-${vsWho("me", L).av}-guard`, "a")
+        : vsImg(`f-${vsWho("me", L).av}-guard`, "a") + vsImg(`f-${(P.find((p) => !p.me) || { av: "max" }).av}-guard`, "b")
+    }</div>`;
+    h += `<div class="vs-seg" role="group" aria-label="With friends or alone"><button data-act="vssolo" data-v="0" aria-pressed="${!solo}">With friends</button><button data-act="vssolo" data-v="1" aria-pressed="${solo}">Just me</button></div>`;
+    h += `<h2 class="vs-h">${solo ? "Pick your<br>problem" : "Who’s suffering<br>with you?"}</h2>`;
+    h += `<label class="vs-ex"><span>Exercise</span><b>${escH(vsName(L))}</b><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg><select data-vsex aria-label="Exercise">${
+      A.length ? `<optgroup label="Today">${A.map(opt).join("")}</optgroup>` : ""
+    }${O.length ? `<optgroup label="Not in today’s workout">${O.map(opt).join("")}</optgroup>` : ""}${!A.length && !O.length ? opt(L) : ""}</select></label>`;
+    if (solo) {
+      const m = vsWho("me", L);
+      if (!m.ok) h += `<div class="vs-list">${vsRow("me", L)}</div>`;
+      h += `<div class="vs-tiles">${vsTile("boss", vsImg("boss-donut-angry"))}${vsTile("ghost", vsImg(`f-${m.av}-guard`, "gh"))}${vsTile("dino", vsImg("a-trex"))}${vsTile("devil", vsImg("f-dev-offer"))}</div>`;
+      h += vsBest(v);
+    } else {
+      h += `<div class="vs-list">${v.on.map((id) => vsRow(id, L)).join("")}${
+        v.on.length < 6 ? `<button class="vs-add" data-act="vsadd"><i>${VS_PLU}</i>Add a friend</button>` : ""
+      }</div>`;
+      h += `<p class="vs-rule">${same && !L.ex.bw ? `<b>${VS_R} reps for everyone</b>, each with their own weight. The most clean reps wins.` : "<b>Everyone gets their own number.</b> Whoever beats it by the most wins."}</p>`;
+      if (sickNow()) h += '<p class="vs-rule warn">You’re sick today. Be the referee, not the athlete.</p>';
+      const o = P.find((p) => !p.me) || { av: "max" };
+      h += `<div class="vs-tiles">${vsTile("fight", vsImg(`f-${P[0].av}-punch`, "l") + vsImg(`f-${o.av}-hit`, "r"))}${vsTile("race", vsImg("a-snail"))}${vsTile("bomb", vsImg("b-worry"))}${vsTile("prove", vsHead(o.av, "smug"))}${vsTile("quiz", vsImg("owl-quiz"))}</div>`;
+      h += `<button class="vs-wh" data-act="vsgame" data-v="wheel">${vsImg("wheel")}<span><b>The wheel of regret</b><small>Skip the sport, spin the penalty</small></span></button>`;
+      h += vsShame(v);
+    }
+    return h + "</section>";
+  }
+  // results with friends: who leads against whom, and the latest penalties
+  function vsShame(v) {
+    const L = v.log.filter((x) => x.lo);
+    if (!L.length) return "";
+    const W = {};
+    for (const x of L)
+      for (const [id, nm] of Object.entries(x.who || {})) {
+        if (id === "me") continue;
+        const w = (W[id] = W[id] || { nm, a: 0, b: 0 });
+        w.nm = nm;
+        if (x.lo.includes(id) && !x.lo.includes("me")) w.a++;
+        if (x.lo.includes("me") && !x.lo.includes(id)) w.b++;
+      }
+    const R = Object.entries(W)
+      .filter(([, w]) => w.a + w.b)
+      .slice(0, 4)
+      .map(
+        ([id, w]) =>
+          `<div class="vs-sc">${vsHead((v.pp[id] || {}).av || vsWho(id).av, w.a > w.b ? "dizzy" : "smug")}<span><b>${w.a === w.b ? `You and ${escH(w.nm)}, even` : w.a > w.b ? `You lead ${escH(w.nm)}` : `${escH(w.nm)} leads`}</b></span><strong>${w.a} : ${w.b}</strong></div>`,
+      )
+      .join("");
+    const H = L.slice(-3)
+      .reverse()
+      .map((x) => `<li><span>${fDM(x.d)}</span>${escH(x.t)}</li>`)
+      .join("");
+    return `<div class="vs-hall"><h3>Hall of shame</h3>${R}<ul>${H}</ul></div>`;
+  }
+  function vsBest(v) {
+    const b = v.best;
+    const k = b.boss || {};
+    const row = (pic, t, s, n) => `<div class="vs-sc">${pic}<span><b>${t}</b><small>${s}</small></span><strong>${n}</strong></div>`;
+    const R = [];
+    for (const [id, x] of Object.entries(VS_BOSS)) if (k[id]) R.push(row(vsImg(`boss-${id}-dizzy`, "vs-hd"), x.n, "Beaten", `${k[id]}×`));
+    if (b.ghost) R.push(row(vsImg(`f-${vsWho("me").av}-ko`, "vs-hd gh"), "Past you", "Humbled", `${b.ghost}×`));
+    if (b.dino) R.push(row(vsImg("a-trex", "vs-hd"), "The T-rex", "Best lead", `${b.dino} m`));
+    if (b.devil) R.push(row(vsHead("dev", "angry"), "The devil", "He owed you up to", b.devil));
+    return R.length ? `<div class="vs-hall"><h3>Trophy shelf</h3>${R.join("")}</div>` : "";
+  }
+
+  /* ---------- who is it, and what do they claim ---------- */
+  const vsFish = (q) => `<span class="vs-fish f-${q}">${vsImg("fish")}</span>`;
+  // pick a body and a name; id "new" makes a friend who doesn't have the app
+  function vsLook(id, then) {
+    const nw = id === "new";
+    const v = vsDoc();
+    const p = nw ? null : vsWho(id);
+    const used = v.on.filter((x) => x !== id).map((x) => vsWho(x).av);
+    let av = p ? p.av : VS_AVS.find((a) => !used.includes(a)) || "kim";
+    const me = id === "me";
+    vsReady(VS_AVS.map((a) => `h-${a}-smug`)).then(() => {
+      vsShow(
+        "ask",
+        `<h2 class="vs-q">${me ? "Which one<br>is you?" : nw ? "Who’s the<br>victim?" : `Who is<br>${escH(p.nm)}?`}</h2>
+        <div class="vs-avs">${VS_AVS.map((a) => `<button data-v="av" data-a="${a}" aria-pressed="${a === av}" aria-label="Character ${VS_AVS.indexOf(a) + 1}">${vsHead(a, "smug")}</button>`).join("")}</div>
+        ${me ? "<div></div>" : `<label class="vs-nm"><span>Name</span><input id="vsnm" maxlength="12" autocomplete="off" autocapitalize="words" placeholder="Their name" value="${p ? escH(p.nm) : ""}"></label>`}
+        ${vsBtn("ok", me ? "That’s me" : "Next", "big")}`,
+        {
+          av(a, b) {
+            av = a;
+            VX.s.querySelectorAll(".vs-avs button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+            vsAnim(b.firstChild, [{ transform: "scale(.86)" }, { transform: "scale(1.08)" }, { transform: "none" }], { duration: 260 });
+            VSND.tap();
+          },
+          ok() {
+            const i = $("#vsnm", VX.s);
+            const nm = i ? i.value.trim().slice(0, 12) : "";
+            if (i && !nm) {
+              vsShake(i.parentNode, 6);
+              return i.focus();
+            }
+            const pid = nw ? "g" + Date.now().toString(36) : id;
+            vsSave((o) => {
+              o.pp[pid] = { ...(o.pp[pid] || {}), av, ...(nm ? { nm } : {}) };
+              if (!o.on.includes(pid)) o.on.push(pid);
+            });
+            then(pid);
+          },
+        },
+        "ask",
+      );
+    });
+  }
+  // "75 kg? Easy." Then we decide how much of it we believe
+  function vsClaim(id, then) {
+    const L = vsLift();
+    const p = vsWho(id, L);
+    const bw = L.ex.bw;
+    const m = p.me ? vsMine(L) : null;
+    const st = CZ_step(L.ex);
+    const s = p.said || (m ? { w: m.w, r: m.r, q: "honest" } : { w: bw ? 0 : p.cw || Math.round((vsMine(L) || { w: 40 }).w / st) * st || 40, r: 8, q: "honest" });
+    let { w, r } = s;
+    let q = s.q || "honest";
+    const say = () =>
+      bw
+        ? `“${r} reps? ${r > 15 ? "In my sleep." : "Without warming up."}”`
+        : `“${kg(w)} kg? Easy. ${r} reps, minimum.”`;
+    const real = () => {
+      const f = vsFair(L, w, r, VS_TRUST[q][1]);
+      return vsCh(f, bw);
+    };
+    const up = () => {
+      $(".vs-say", VX.s).textContent = say();
+      $(".vs-real b", VX.s).textContent = real();
+    };
+    vsReady([`h-${p.av}-smug`, "fish"]).then(() =>
+      vsShow(
+        "ask",
+        `<div class="vs-talk">${vsHead(p.av, "smug")}<p class="vs-say">${say()}</p></div>
+        <div class="vs-nums"><p class="vs-lab">${escH(vsName(L))}, best honest set</p>${bw ? "" : vsStep("w", kg(w), "kg")}${vsStep("r", r, "reps")}</div>
+        ${
+          p.me
+            ? "<div></div>"
+            : `<div class="vs-trust"><p>How much do we believe ${escH(p.nm)}?</p><div>${Object.entries(VS_TRUST)
+                .map(([k, x]) => `<button data-v="q" data-a="${k}" aria-pressed="${k === q}">${vsFish(k)}<span>${x[0]}</span></button>`)
+                .join("")}</div></div>`
+        }
+        <div class="vs-end"><p class="vs-real">${p.me ? "Your" : `${escH(p.nm)}’s`} real challenge: <b>${real()}</b></p>${vsBtn("ok", "Deal", "big")}
+        <div class="vs-links">${vsBtn("look", p.me ? "Change my character" : "Change the look", "txt")}${p.me ? (p.said ? vsBtn("auto", "Use my real sets", "txt") : "") : vsBtn("off", "Not playing today", "txt")}</div></div>`,
+        {
+          less(a) {
+            if (a === "w") w = Math.max(bw ? 0 : st, w - st);
+            else r = Math.max(1, r - 1);
+            vsNum(a, a === "w" ? kg(w) : r, false);
+            VSND.tap();
+            up();
+          },
+          more(a) {
+            if (a === "w") w = Math.min(500, w + st);
+            else r = Math.min(40, r + 1);
+            vsNum(a, a === "w" ? kg(w) : r, true);
+            VSND.tap();
+            up();
+          },
+          q(a, b) {
+            q = a;
+            VX.s.querySelectorAll(".vs-trust button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+            vsAnim($("img", b), [{ transform: "rotate(-14deg)" }, { transform: "rotate(10deg)" }, { transform: "none" }], { duration: 300 });
+            VSND.tap();
+            up();
+          },
+          ok() {
+            vsSave((o) => {
+              const x = (o.pp[id] = o.pp[id] || {});
+              x.said = { ...(x.said || {}), [L.id]: { w, r, q } };
+              x.av = x.av || p.av;
+            });
+            then();
+          },
+          look: () => vsLook(id, () => vsClaim(id, then)),
+          auto() {
+            vsSave((o) => delete ((o.pp[id] || {}).said || {})[L.id]);
+            then();
+          },
+          off() {
+            vsSave((o) => (o.on = o.on.filter((x) => x !== id)));
+            vsClose();
+          },
+        },
+        "ask",
+      ),
+    );
+  }
+  // people you already know first: friends with the app, then the names you typed in before
+  function vsAdd(then, easy) {
+    const v = vsDoc();
+    const ids = [
+      ...(FBS.list || []).map((f) => f.fid).filter((id) => vsApp(id)),
+      ...Object.keys(v.pp).filter((id) => id[0] === "g" && !vsApp(id)),
+    ].filter((id) => !v.on.includes(id));
+    const go = (id) => (easy || vsWho(id).ok ? then() : vsClaim(id, then)); // the quiz doesn't need to know what they lift
+    if (!ids.length) return vsLook("new", go);
+    const L = vsLift();
+    const P = ids.map((id) => vsWho(id, L));
+    vsReady(P.map((p) => `h-${p.av}-smug`)).then(() =>
+      vsShow(
+        "ask",
+        `<h2 class="vs-q">Who’s the<br>victim?</h2><div class="vs-known">${P.map(
+          (p) => `<button data-v="p" data-a="${escH(p.id)}">${vsHead(p.av, "smug")}<span><b>${escH(p.nm)}</b><small>${easy ? "Played before" : p.app ? "Has the app" : p.ok ? vsCh(p, L.ex.bw) : "Played before"}</small></span></button>`,
+        ).join("")}</div>${vsBtn("new", "Somebody new", "big")}`,
+        {
+          p(id) {
+            vsSave((o) => {
+              o.pp[id] = { ...(o.pp[id] || {}), av: vsWho(id).av };
+              o.on.push(id);
+            });
+            go(id);
+          },
+          new: () => vsLook("new", go),
+        },
+        "ask",
+      ),
+    );
+  }
+
+  /* ---------- starting a game ---------- */
+  function vsStart(g) {
+    const L = vsLift();
+    const solo = !["fight", "race", "bomb", "prove", "wheel", "quiz"].includes(g);
+    const v = vsDoc();
+    const ids = solo ? ["me"] : v.on;
+    const again = () => vsStart(g);
+    if (g !== "wheel") {
+      const easy = g === "quiz";
+      if (!solo && ids.length < 2) return vsAdd(again, easy);
+      const miss = !easy && ids.find((id) => !vsWho(id, L).ok);
+      if (miss) return vsClaim(miss, again);
+      if (g === "fight" && ids.length > 2 && !S.vsDuel) return vsDuel(again);
+    }
+    let P = ids.map((id) => vsWho(id, L));
+    if (g === "fight" && S.vsDuel) {
+      P = S.vsDuel.map((id) => vsWho(id, L));
+      S.vsDuel = null;
+    }
+    const d = wkDay();
+    const left = L.k ? setsFor(d, L.ex, L.k) - okSetsOf(dayDoc(d), L.k).length : 3;
+    const G = {
+      g,
+      at: Date.now(),
+      ex: { id: L.id, n: vsName(L), bw: !!L.ex.bw },
+      k: L.k && !(dayDoc(d) || {}).done ? L.k : null,
+      key: L.k || L.id,
+      ty: wkOf(d).type || "pull",
+      n: left < 1 ? 3 : Math.min(4, left),
+      P: P.map(({ id, me, nm, av, an, cw, par }) => ({ id, me, nm, av, an, cw, par })),
+    };
+    if (VG[g].start(G) === false) return;
+    vsPlay(G);
+  }
+  function vsPlay(G) {
+    vsReady(VG[G.g].pics(G)).then(() => VG[G.g].draw(G));
+  }
+  function vsDuel(then) {
+    const P = vsDoc().on.map((id) => vsWho(id));
+    let a = [];
+    vsReady(P.map((p) => `h-${p.av}-smug`)).then(() =>
+      vsShow(
+        "fight",
+        `<h2 class="vs-q">Which two?</h2><div class="vs-known">${P.map((p) => `<button data-v="p" data-a="${escH(p.id)}" aria-pressed="false">${vsHead(p.av, "smug")}<span><b>${escH(p.nm)}</b></span></button>`).join("")}</div><p class="vs-note">Everyone else holds the towels.</p>`,
+        {
+          p(id, b) {
+            a = a.includes(id) ? a.filter((x) => x !== id) : [...a, id];
+            b.setAttribute("aria-pressed", a.includes(id));
+            VSND.tap();
+            if (a.length === 2) {
+              S.vsDuel = P.map((p) => p.id).filter((x) => a.includes(x));
+              vsAfter(260, then);
+            }
+          },
+        },
+        "ask",
+      ),
+    );
+  }
+
+  /* ---------- penalties: they spare what you train today ---------- */
+  const vsTimes = (x) => (x > 2 ? `, ${x} times` : x > 1 ? ", twice" : "");
+  const VS_PEN = {
+    burpee: { n: (x) => vsPl(x, "burpee"), u: "reps", pose: "jump" },
+    sit: { n: (x) => `Wall sit, ${x} s`, u: "s", pose: "sit" },
+    crawl: { n: (x) => `Bear crawl, ${x} m`, u: "m", pose: "crawl" },
+    plank: { n: (x) => `Plank, ${x} s`, u: "s", pose: "plank" },
+    jump: { n: (x) => vsPl(x, "squat jump"), u: "reps", pose: "jump" },
+    climb: { n: (x) => vsPl(x, "mountain climber"), u: "reps", pose: "plank" },
+    push: { n: (x) => vsPl(x, "push-up"), u: "reps", pose: "push" },
+    plate: { n: () => "Plate duty", u: "", pose: "plate" },
+    // at home, for the quiz
+    hand: { n: (x) => `Handstand, ${x} tries`, u: "reps", pose: "hand" },
+    flam: { n: (x) => `One leg, eyes closed, ${x} s`, u: "s", pose: "flam" },
+    dance: { n: (x) => `Victory dance, ${x} s`, u: "s", pose: "dance" },
+    crab: { n: (x) => `Crab walk to the kitchen${vsTimes(x)}`, u: "", pose: "crab" },
+    bear: { n: (x) => `Bear crawl around the table${vsTimes(x)}`, u: "", pose: "crawl" },
+    low: { n: (x) => `Stand up without your hands, ${x} times`, u: "reps", pose: "low" },
+    slow: { n: (x) => `One push-up in ${x} seconds`, u: "s", pose: "push" },
+    joker: { n: () => "Joker", u: "", pose: "win" },
+  };
+  // on leg day the legs have done enough: jumps and wall sits become floor work
+  const vsSwap = (ty, k) => (ty === "legs" ? { sit: "plank", jump: "push", burpee: "push", climb: "plank" }[k] || k : k);
+  const vsPenN = (o) => VS_PEN[o.k].n(o.x);
+  const vsAnd = (L) => (L.length < 2 ? L[0] || "" : `${L.slice(0, -1).join(", ")} and ${L[L.length - 1]}`);
+  const vsNm = (p) => p.nm;
+  // writes the result down once
+  function vsDone(G, lo, pen, best) {
+    if (G.saved) return;
+    G.saved = true;
+    vsSave((v) => {
+      if (lo) {
+        const who = lo.length ? vsAnd(lo.map(vsNm)) : "Nobody";
+        v.log.push({
+          d: wkDay(),
+          g: G.g,
+          lo: lo.map((p) => p.id),
+          who: Object.fromEntries(G.P.map((p) => [p.id, p.nm])),
+          t: `${VS_GAMES[G.g].n.replace(/!$/, "")}. ${who}: ${vsPenN(pen).replace(/^[A-Z]/, (c) => c.toLowerCase())}`,
+        });
+        v.log = v.log.slice(-40);
+      }
+      if (best) best(v.best);
+    });
+  }
+  // the loser on stage: count the reps, or let the clock run
+  function vsPay(G, lo, pen, back) {
+    const D = VS_PEN[pen.k];
+    const timed = D.u === "s";
+    let i = 0;
+    let end = 0;
+    const show = lo.slice(0, 3);
+    const quiz = G.g === "quiz";
+    const L = [G.party ? "bg-party" : "bg-gym"].concat(show.map((p) => `f-${p.av}-${D.pose}`)).concat(show.map((p) => `f-${p.av}-win`));
+    vsReady(L).then(() => {
+      vsShow(
+        "pay",
+        `<div class="vs-stage${G.party ? " party" : ""}"><i class="vs-bg"></i><div class="vs-payers n${show.length} p-${D.pose}">${show.map((p) => `<span>${vsImg(`f-${p.av}-${D.pose}`)}</span>`).join("")}</div></div>
+        <div class="vs-pan"><p class="vs-lab">${escH(vsAnd(lo.map(vsNm)))}${lo.length > 2 ? ", all of you" : lo.length > 1 ? ", both of you" : ""}</p><h2>${vsPenN(pen)}</h2><p class="vs-note">${pen.r || ""}</p>
+        ${timed || D.u === "reps" ? `<div class="vs-cnt"><b>${timed ? pen.x : 0}</b><small>${timed ? "seconds" : `of ${pen.x}`}</small></div>` : ""}
+        ${timed ? vsBtn("go", "Start the clock", "big") : D.u === "reps" ? vsBtn("one", "One!", "big tall") : vsBtn("ok", "Honour restored", "big")}
+        ${vsBtn("ok2", "Already done", "txt")}</div>`,
+        {
+          one() {
+            i++;
+            $(".vs-cnt b", VX.s).textContent = i;
+            VX.s.querySelectorAll(".vs-payers span").forEach((e, j) => vsAnim(e, [{ transform: "none" }, { transform: "translateY(-46px) scale(.97,1.04)", offset: 0.4 }, { transform: "translateY(0) scale(1.06,.92)", offset: 0.8 }, { transform: "none" }], { duration: 420, delay: j * 50 }));
+            vsAnim($(".vs-cnt b", VX.s), [{ transform: "scale(1.3)" }, { transform: "none" }], { duration: 220 });
+            VSND.thump();
+            if (i >= pen.x) vsAfter(420, fin);
+            else $('[data-v="one"]', VX.s).textContent = `${vsPick(["Two", "Again", "Lower", "Smile", "Next", "Faster", "Breathe", "Lovely"], i)}!`;
+          },
+          go(a, b) {
+            end = Date.now() + pen.x * 1000;
+            b.disabled = true;
+            b.textContent = "Hold it";
+            VX.s.classList.add("on");
+            let was = pen.x;
+            vsEvery(200, () => {
+              const s = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+              if (s === was) return;
+              was = s;
+              $(".vs-cnt b", VX.s).textContent = s;
+              if (s <= 3 && s) SND.count();
+              if (s === Math.floor(pen.x / 2)) b.textContent = "Halfway. Smile";
+              if (!s) fin();
+            });
+          },
+          ok: fin,
+          ok2: fin,
+        },
+        "game",
+      );
+    });
+    function fin() {
+      vsStopAll();
+      vsShow(
+        "pay",
+        `<div class="vs-stage${G.party ? " party" : ""}"><i class="vs-bg"></i><div class="vs-payers n${show.length} p-win">${show.map((p) => `<span>${vsImg(`f-${p.av}-win`)}</span>`).join("")}</div></div>
+        <div class="vs-pan"><h2>Honour restored</h2><p class="vs-note">${escH(vsAnd(lo.map(vsNm)))} may walk with ${lo.some((p) => p.me) ? "your" : "their"} ${lo.length > 1 ? "heads" : "head"} up again.</p>${vsBtn("ag", quiz ? "Next question" : back ? "Play again" : "Spin again", "big")}${quiz ? vsBtn("stop", "Stop here", "soft") : vsBtn("x", "Back to the workout", "soft")}</div>`,
+        { ag: back || (() => VG.wheel.go(G)), stop: () => VG.quiz.end(G) },
+        "game",
+      );
+      VSND.win();
+      vsParty();
+    }
+  }
+  // the last panel of a game with friends: who pays, what, and the two ways out
+  function vsBill(G, lo, pen, t, sub) {
+    vsDone(G, lo, pen);
+    vsDrop();
+    const again = () => {
+      if (G.g === "fight") S.vsDuel = G.P.map((p) => p.id); // the same two
+      // the same exercise too, even when today's sets of it are all done; until the game closes
+      if (!VX.pick) VX.pick = [S.vsK];
+      S.vsK = G.key;
+      vsStart(G.g);
+    };
+    VX.act.pay = () => vsPay(G, lo, pen, again);
+    VX.act.wheel = () => VG.wheel.go(G, lo);
+    VX.act.again = again;
+    return `<p class="vs-lab">${t}</p><h2>${vsPenN(pen)}</h2><p class="vs-note">${sub}</p><div class="vs-2">${vsBtn("pay", "Pay up", "")}${vsBtn("wheel", "Spin the wheel", "soft")}</div>${vsBtn("again", "Rematch", "txt")}`;
+  }
+
+
+  /* ---------- the ring: two characters face to face (Fight night, the ghost, the bosses) ---------- */
+  const vsPoses = (p) =>
+    p.boss
+      ? { guard: `boss-${p.boss}-smug`, punch: `boss-${p.boss}-angry`, hit: `boss-${p.boss}-shock`, ko: `boss-${p.boss}-dizzy` }
+      : { guard: `f-${p.av}-guard`, punch: `f-${p.av}-punch`, hit: `f-${p.av}-hit`, win: `f-${p.av}-win`, ko: `f-${p.av}-ko` };
+  const vsFig = (p, side) =>
+    `<span class="vs-f ${side}${p.ghost ? " gh" : ""}${p.boss ? " boss" : ""}" data-f="${side}"><i></i><span>${Object.entries(vsPoses(p))
+      .map(([k, n]) => `<img src="${vsPic(n)}" alt="" draggable="false" data-p="${k}"${k === "guard" ? ' class="on"' : ""}>`)
+      .join("")}</span></span>`;
+  const vsPose = (side, k) => {
+    const L = [...VX.s.querySelectorAll(`[data-f="${side}"] img`)];
+    const has = L.some((i) => i.dataset.p === k) ? k : "guard";
+    L.forEach((i) => i.classList.toggle("on", i.dataset.p === has));
+  };
+  const vsLife = (G, i) => {
+    const p = G.P[i];
+    const v = G.life[i];
+    return `<div class="vs-lf ${i ? "r" : "l"}">${p.boss ? "" : `<span class="${p.ghost ? "gh" : ""}">${vsHead(p.av, "normal")}</span>`}<div><b>${escH(p.nm)}</b><div class="vs-bar${v <= 25 ? " low" : ""}"><i class="g" style="width:${v}%"></i><i class="v" style="width:${v}%"></i></div></div></div>`;
+  };
+  const vsLifeUp = (G) =>
+    [0, 1].forEach((i) => {
+      const b = $(`.vs-lf.${i ? "r" : "l"} .vs-bar`, VX.s);
+      if (!b) return;
+      b.classList.toggle("low", G.life[i] <= 25);
+      b.querySelectorAll("i").forEach((x) => (x.style.width = G.life[i] + "%"));
+    });
+  const VS_POW = `<svg viewBox="0 0 200 200" aria-hidden="true"><path d="${(() => {
+    let d = "";
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * 6.2832;
+      const r = i % 2 ? 66 + ((i * 7) % 5) * 2 : 92 + ((i * 5) % 3) * 3;
+      d += `${i ? "L" : "M"}${(100 + Math.sin(a) * r).toFixed(1)} ${(100 - Math.cos(a) * r).toFixed(1)}`;
+    }
+    return d + "z";
+  })()}"/></svg>`;
+  // one lands on the other: wind-up, lunge, everything stops for a blink, then it hurts
+  function vsHit(from, txt, o = {}) {
+    const to = from === "l" ? "r" : "l";
+    const k = from === "l" ? 1 : -1;
+    const a = $(`[data-f="${from}"]>span`, VX.s);
+    const b = $(`[data-f="${to}"]>span`, VX.s);
+    const far = Math.min(150, innerWidth * 0.24);
+    vsPose(from, "punch");
+    VSND.whoosh();
+    vsAnim(
+      a,
+      [
+        { transform: "none" },
+        { transform: `translateX(${-18 * k}px) rotate(${-4 * k}deg)`, offset: 0.2 },
+        { transform: `translateX(${far * k}px) rotate(${3 * k}deg)`, offset: 0.36 },
+        { transform: `translateX(${far * k}px)`, offset: 0.66 },
+        { transform: "none" },
+      ],
+      { duration: 820 },
+    );
+    vsAfter(290, () => {
+      vsPose(to, "hit");
+      VSND.punch(o.big);
+      vsFlash("#fff", 120);
+      vsShake($(".vs-stage", VX.s), o.big ? 16 : 10);
+      vsAnim(
+        b,
+        [
+          { transform: "none" },
+          { transform: `translateX(${46 * k}px) rotate(${13 * k}deg)`, offset: 0.25 },
+          { transform: `translateX(${30 * k}px) rotate(${6 * k}deg)`, offset: 0.6 },
+          { transform: "none" },
+        ],
+        { duration: 720 },
+      );
+      const x = from === "l" ? 68 : 32;
+      const y = o.y || 34;
+      vsSparks(x, y, { n: o.big ? 40 : 24, v: o.big ? 12 : 9 });
+      const w = document.createElement("div");
+      w.className = "vs-pow";
+      w.style.left = x + "%";
+      w.innerHTML = VS_POW + `<b>${txt}</b>`;
+      $(".vs-stage", VX.s).appendChild(w);
+      setTimeout(() => w.remove(), 1100);
+    });
+    return 1050;
+  }
+  // people fall over; furniture goes flat
+  function vsFall(side) {
+    const f = $(`[data-f="${side}"]`, VX.s);
+    const boss = f.classList.contains("boss");
+    const k = side === "l" ? -1 : 1;
+    const x = Math.min(480, innerWidth) * 0.26 * k;
+    vsPose(side, "ko");
+    f.classList.add("down");
+    vsAnim(
+      $("span", f),
+      boss
+        ? [
+            { transform: "none" },
+            { transform: "translateY(-34px) rotate(7deg) scale(.96,1.06)", offset: 0.4, easing: "ease-in" },
+            { transform: "scale(1.2,.3)", offset: 0.75 },
+            { transform: "scale(1.07,.5)", offset: 0.88 },
+            { transform: "scale(1.12,.42)" },
+          ]
+        : [
+            { transform: "none" },
+            { transform: `translate(${-x * 0.2}px,-30px) rotate(${24 * k}deg)`, offset: 0.35, easing: "ease-in" },
+            { transform: `translate(${-x}px,-2%) rotate(${86 * k}deg)`, offset: 0.75 },
+            { transform: `translate(${-x}px,-6%) rotate(${78 * k}deg)`, offset: 0.87 },
+            { transform: `translate(${-x}px,-2%) rotate(${86 * k}deg)` },
+          ],
+      { duration: 780, easing: "linear" },
+    );
+    vsAfter(580, () => {
+      VSND.thump();
+      vsShake($(".vs-stage", VX.s), 8, 260);
+      vsSparks(side === "l" ? 34 : 66, 58, { n: 16, k: "smoke", cols: ["#E9EDF7"], v: 4, g: -0.02, s: 16 });
+    });
+  }
+  const vsSay = (side, t) => {
+    $(".vs-sayb", VX.s)?.remove();
+    const b = document.createElement("p");
+    b.className = "vs-sayb " + side;
+    b.textContent = t;
+    $(".vs-stage", VX.s).appendChild(b);
+    vsAnim(b, [{ transform: "scale(.7)", opacity: 0 }, { transform: "scale(1.05)", opacity: 1 }, { transform: "none" }], { duration: 230 });
+  };
+  const vsHush = () => $(".vs-sayb", VX.s)?.remove();
+  const vsPan = (h) => {
+    const p = $(".vs-pan", VX.s);
+    p.innerHTML = h;
+    vsAnim(p.children.length ? p : null, [{ transform: "translateY(10px)" }, { transform: "none" }], { duration: 180 });
+  };
+  const vsArena = (G, cls = "") =>
+    `<div class="vs-stage ${cls}"><div class="vs-bg"></div><div class="vs-top">${G.P[1].boss ? "" : vsLife(G, 0)}${G.P[1].boss ? "" : `<em>${G.n > 1 ? `R${G.rd}` : ""}</em>`}${vsLife(G, 1)}</div>${vsFig(G.P[0], "l")}${vsFig(G.P[1], "r")}</div><div class="vs-pan"></div>`;
+  // less / more for one or two numbers kept in G
+  const vsSteps = (G, st = 2.5, after) => ({
+    less(a) {
+      if (a === "w") G.w = Math.max(G.ex.bw ? 0 : st, G.w - st);
+      else G.r = Math.max(0, G.r - 1);
+      vsNum(a, a === "w" ? kg(G.w) : G.r, false);
+      VSND.tap();
+      if (after) after();
+    },
+    more(a) {
+      if (a === "w") G.w = Math.min(500, G.w + st);
+      else G.r = Math.min(50, G.r + 1);
+      vsNum(a, a === "w" ? kg(G.w) : G.r, true);
+      VSND.tap();
+      if (after) after();
+    },
+  });
+  const vsRec = (lg) => lg && lg.pr && vsAfter(1000, () => (vsSlam("NEW RECORD", 1300, "gold"), VSND.win(), vsParty()));
+  const vsLogged = (G) => (G.k ? "Your sets go into today’s workout" : "");
+
+  const VG = {};
+
+  /* ---------- 1. Fight night ---------- */
+  const VS_TAUNT = [
+    "My warm-up says hi.",
+    "I brought a book for your rest times.",
+    "Is that your set, or a slow-motion replay?",
+    "I’m only at 40%. Maybe 45.",
+    "Nice shoes. Shame about the reps.",
+    "My grandma rows more. She has a boat.",
+    "Take your time. The gym closes at ten.",
+    "I’ve seen elevators with more drive.",
+    "Lift with your legs. No, the other ones.",
+    "Even your water bottle looks embarrassed.",
+    "Was that a rep or a stretch?",
+    "Should I call someone for you?",
+  ];
+  VG.fight = {
+    start(G) {
+      const d = vsHash(G.at + "");
+      Object.assign(G, { st: "vs", life: [100, 100], tot: [0, 0], rd: 1, t: 0, r: G.P[0].par, nk: [vsPick(VS_NICK, d), vsPick(VS_NICK, d + 5)], ta: d % VS_TAUNT.length });
+    },
+    pics: (G) => ["bg-arena", ...G.P.flatMap((p) => [...Object.values(vsPoses(p)), `h-${p.av}-normal`])],
+    draw(G) {
+      vsKeep(G);
+      if (G.st === "vs") return this.intro(G);
+      const act = {
+        ...vsSteps(G),
+        taunt: () => {
+          vsSay(G.t ? "r" : "l", VS_TAUNT[G.ta++ % VS_TAUNT.length]);
+          const e = $(`[data-f="${G.t ? "r" : "l"}"]>span`, VX.s);
+          vsAnim(e, [{ transform: "none" }, { transform: "translateY(-16px)" }, { transform: "none" }, { transform: "translateY(-9px)" }, { transform: "none" }], { duration: 480 });
+          VSND.tap();
+        },
+        hit: () => this.hit(G),
+      };
+      vsShow("fight", vsArena(G), act, "game");
+      if (G.st === "ko") return this.ko(G);
+      this.pan(G);
+      if (G.rd === 1 && !G.t && !G.tot[0]) {
+        vsSlam(G.n > 1 ? "ROUND 1" : "ONE ROUND", 1000);
+        VSND.bell();
+      }
+    },
+    intro(G) {
+      const [a, b] = G.P;
+      const card = (p, i) =>
+        `<div class="vs-c ${i ? "b" : "a"}" style="--ac:${VS_AC[p.av]}"><div class="vs-ci">${vsImg(`f-${p.av}-guard`)}</div><div class="vs-ct"><h2>${escH(p.nm)}</h2><p>“${escH(G.nk[i])}”</p><strong>${vsCh(p, G.ex.bw)}</strong></div></div>`;
+      vsShow(
+        "fight",
+        `${card(a, 0)}${card(b, 1)}<div class="vs-vs"><b>VS</b></div><div class="vs-foot"><p>${escH(G.ex.n)}, ${G.n > 1 ? `${G.n} rounds` : "one round, sudden death"}</p>${vsBtn("go", "FIGHT!", "dark huge")}</div>`,
+        {
+          go: () => {
+            G.st = "turn";
+            VSND.tap();
+            this.draw(G);
+          },
+        },
+        "vsc",
+      );
+      if (!REDUCED) VSND.stamp();
+    },
+    pan(G) {
+      const p = G.P[G.t];
+      vsPan(
+        `<div class="vs-who"><b style="--ac:${VS_AC[p.av]}">${p.me ? "Your set" : `${escH(p.nm)}’s set`}</b><span>${vsCh(p, G.ex.bw)}</span></div>${vsStep("r", G.r, "clean reps", "huge")}<div class="vs-2 hit">${vsBtn("taunt", "Taunt", "soft")}${vsBtn("hit", "HIT!", "")}</div>`,
+      );
+    },
+    hit(G) {
+      if (G.busy) return;
+      G.busy = 1;
+      const t = G.t;
+      const p = G.P[t];
+      const q = Math.max(0, G.r - p.par + VS_R); // beating your own number counts the same for everybody
+      const dmg = G.r ? Math.max(4, Math.round((q * 4 + Math.max(0, q - VS_R) * 6) * (3 / G.n))) : 0;
+      vsHush();
+      const lg = p.me ? vsLog(G, p.cw, G.r) : null;
+      G.life[1 - t] = Math.max(0, G.life[1 - t] - dmg);
+      G.tot[t] += q;
+      let ms = 900;
+      if (dmg) {
+        ms = vsHit(t ? "r" : "l", `−${dmg}`, { big: q > VS_R });
+        vsAfter(300, () => vsLifeUp(G));
+      } else {
+        vsPose(t ? "r" : "l", "ko");
+        vsSay(t ? "l" : "r", "Zero? I felt a light breeze.");
+      }
+      vsRec(lg);
+      const over = t === 1 && (G.rd >= G.n || G.life[0] <= 0 || G.life[1] <= 0);
+      const nx = t === 1 ? G.rd + 1 : G.rd;
+      G.t = 1 - t;
+      if (over) G.st = "ko";
+      else {
+        G.rd = nx;
+        G.r = G.P[G.t].par;
+      }
+      vsKeep({ ...G, busy: 0 });
+      vsAfter(ms + (lg && lg.pr ? 1200 : 0), () => {
+        G.busy = 0;
+        if (over) return this.ko(G);
+        vsPose("l", "guard");
+        vsPose("r", "guard");
+        $(".vs-top em", VX.s).textContent = G.n > 1 ? `R${G.rd}` : "";
+        if (!G.t) {
+          vsSlam(G.rd === G.n ? "LAST ROUND" : `ROUND ${G.rd}`, 900);
+          VSND.bell();
+        }
+        this.pan(G);
+      });
+    },
+    ko(G) {
+      const [a, b] = G.life;
+      const w = a === b ? (G.tot[0] === G.tot[1] ? -1 : G.tot[0] > G.tot[1] ? 0 : 1) : a > b ? 0 : 1;
+      const gap = Math.abs(G.tot[0] - G.tot[1]);
+      if (w < 0) {
+        vsPose("l", "ko");
+        vsPose("r", "ko");
+        vsSlam("DRAW", 1500);
+        VSND.bell();
+        return vsAfter(900, () =>
+          vsPan(vsBill(G, G.P, { k: vsSwap(G.ty, "burpee"), x: 10, r: "Together. In sync. Like swimmers." }, "Nobody won, so everybody pays", "Together. In sync. Like swimmers.")),
+        );
+      }
+      const L = G.P[1 - w];
+      const W = G.P[w];
+      vsFall(w ? "l" : "r");
+      vsPose(w ? "r" : "l", "win");
+      VSND.bell();
+      vsAfter(420, () => {
+        vsSlam("K.O.", 1500, "ko");
+        VSND.stamp();
+        vsParty();
+      });
+      const r = L.me ? `You say “thank you, ${W.nm}” after each one.` : `${L.nm} says “thank you” after each one.`;
+      vsAfter(1500, () => {
+        (L.me ? VSND.lose : VSND.win).call(VSND);
+        vsPan(vsBill(G, [L], { k: vsSwap(G.ty, "burpee"), x: Math.min(18, 7 + Math.max(1, gap)), r: escH(r) }, `${L.me ? "You lose" : `${escH(L.nm)} loses`} by ${vsPl(Math.max(1, gap), "rep")}`, escH(r)));
+      });
+    },
+  };
+
+  /* ---------- 2. Zoo race ---------- */
+  VG.race = {
+    start(G) {
+      const used = [];
+      for (const p of G.P) {
+        if (!p.an || used.includes(p.an)) p.an = VS_ANS.find((a) => !used.includes(a) && !G.P.some((q) => q !== p && q.an === a)) || VS_ANS.find((a) => !used.includes(a));
+        used.push(p.an);
+      }
+      Object.assign(G, { i: 0, tot: G.P.map(() => 0), rs: G.P.map((p) => p.par) });
+    },
+    pics: (G) => ["bg-stadium", "owl", ...VS_ANS.map((a) => "a-" + a), ...G.P.flatMap((p) => [`h-${p.av}-dizzy`, `h-${p.av}-win`])],
+    at(G) {
+      const far = G.n * VS_R + 3;
+      const top = Math.max(1, ...G.tot);
+      const end = G.i >= G.n;
+      return G.tot.map((v) => (end ? (v === top ? 1 : Math.max(0.04, Math.min(0.88, (v / top) * 0.94))) : Math.max(0, Math.min(0.9, v / far))));
+    },
+    talk(G) {
+      const hi = Math.max(...G.tot);
+      const lo = Math.min(...G.tot);
+      const N = (v) => VS_AN_N[G.P[v].an].replace(/^t/, "T");
+      const a = N(G.tot.indexOf(hi));
+      const b = N(G.tot.lastIndexOf(lo));
+      if (!G.i) return "Tap an animal to swap it. None of them has trained for this.";
+      if (hi === lo) return G.i >= G.n ? "Everybody at once! The judges want to go home." : "Side by side. This is either a race or a walk with friends.";
+      if (G.i >= G.n) return vsPick([`${a} wins! ${b} asks for a recount.`, `${a} wins! ${b} blames the shoes.`, `${a} takes it. ${b} is still on lap one.`], G.at);
+      if (G.i === 1) return vsPick([`${a} takes the lead. Scientists are confused.`, `${a} in front! Nobody bet on that.`, `${a} leads. ${b} is waving at the crowd.`], G.at);
+      return vsPick([`${b} is last and calls it “a tactic”.`, `${b} stopped for a snack.`, `${a} looks back. ${b} pretends to stretch.`], G.at + G.i);
+    },
+    draw(G) {
+      vsKeep(G);
+      const X = this.at(G);
+      vsShow(
+        "race",
+        `<div class="vs-stage race n${G.P.length}"><div class="vs-bg"></div><div class="vs-owl">${vsImg("owl")}<p></p></div><div class="vs-track" style="--n:${G.P.length}"><i class="fin"></i>${G.P.map(
+          (p, i) => `<div class="vs-lane" style="--x:${X[i]};z-index:${i + 2}"><em></em><button data-v="swap" data-a="${i}" aria-label="Change the animal of ${escH(p.nm)}"><i></i><span>${vsImg("a-" + p.an)}</span></button></div>`,
+        ).join("")}</div></div><div class="vs-pan"></div>`,
+        {
+          swap: (a, b) => {
+            const p = G.P[+a];
+            const o = VS_ANS.filter((x) => x === p.an || !G.P.some((q) => q.an === x));
+            p.an = o[(o.indexOf(p.an) + 1) % o.length];
+            $("img", b).src = vsPic("a-" + p.an);
+            vsAnim($("span", b), [{ transform: "scale(.6) rotate(-12deg)" }, { transform: "scale(1.12)" }, { transform: "none" }], { duration: 280 });
+            VSND.tap();
+            vsSave((v) => ((v.pp[p.id] = v.pp[p.id] || {}).an = p.an));
+            vsKeep(G);
+          },
+          less: (a) => {
+            G.rs[+a] = Math.max(0, G.rs[+a] - 1);
+            vsNum(a, G.rs[+a], false);
+            VSND.tap();
+          },
+          more: (a) => {
+            G.rs[+a] = Math.min(50, G.rs[+a] + 1);
+            vsNum(a, G.rs[+a], true);
+            VSND.tap();
+          },
+          go: () => this.go(G),
+        },
+        "game",
+      );
+      this.names(G);
+      this.pan(G);
+    },
+    names(G) {
+      $(".vs-owl p", VX.s).textContent = this.talk(G);
+      VX.s.querySelectorAll(".vs-lane em").forEach((e, i) => (e.innerHTML = `${escH(G.P[i].nm)}${G.i ? `<b>${G.tot[i]}</b>` : ""}`));
+    },
+    pan(G) {
+      if (G.i >= G.n) return this.end(G);
+      vsPan(
+        `<div class="vs-col n${G.P.length}">${G.P.map((p, i) => `<div><b>${escH(p.nm)}</b><small>${vsCh(p, G.ex.bw)}</small>${vsStep(i, G.rs[i], "reps", "col")}</div>`).join("")}</div>${vsBtn("go", G.i === G.n - 1 ? "Last set, sprint!" : `Set ${G.i + 1} of ${G.n} done`, "big")}`,
+      );
+    },
+    go(G) {
+      if (G.busy) return;
+      G.busy = 1;
+      const me = G.P.findIndex((p) => p.me);
+      const lg = me >= 0 ? vsLog(G, G.P[me].cw, G.rs[me]) : null;
+      G.tot = G.tot.map((v, i) => v + Math.max(0, G.rs[i] - G.P[i].par + VS_R));
+      G.i++;
+      const keep = { ...G, busy: 0 };
+      vsKeep(keep);
+      const X = this.at(G);
+      VSND.whoosh();
+      $('[data-v="go"]', VX.s).disabled = true;
+      VX.s.querySelectorAll(".vs-lane").forEach((e, i) => {
+        e.style.setProperty("--x", X[i]);
+        const s = $("button>span", e);
+        const hop = [];
+        for (let j = 0; j <= 12; j++) hop.push({ transform: j % 2 ? `translateY(-15px) rotate(${j % 4 === 1 ? -5 : 5}deg)` : "scale(1.05,.95)" });
+        hop[0] = hop[12] = { transform: "none" };
+        vsAnim(s, hop, { duration: 1300, delay: i * 40 });
+      });
+      for (let j = 0; j < 6; j++)
+        vsAfter(120 + j * 190, () => {
+          VSND.n(180 + (j % 2) * 40, 0, 0.06, "sine", 0.3, 90);
+          const t = $(".vs-track", VX.s).getBoundingClientRect();
+          const o = VX.s.getBoundingClientRect();
+          VX.s.querySelectorAll(".vs-lane button").forEach((b) => {
+            const r = b.getBoundingClientRect();
+            vsSparks(((r.left - o.left + 14) / o.width) * 100, ((r.bottom - 6 - o.top) / o.height) * 100, { n: 2, k: "smoke", cols: ["#F3D2B0"], v: 2, g: -0.02, s: 9, life: 26 });
+          });
+          return t;
+        });
+      vsRec(lg);
+      vsAfter(1500, () => {
+        G.busy = 0;
+        this.names(G);
+        vsAnim($(".vs-owl p", VX.s), [{ transform: "scale(.94)" }, { transform: "none" }], { duration: 200 });
+        vsAnim($(".vs-owl img", VX.s), [{ transform: "none" }, { transform: "translateY(-8px) rotate(-5deg)" }, { transform: "none" }], { duration: 260 });
+        this.pan(G);
+      });
+    },
+    end(G) {
+      const hi = Math.max(...G.tot);
+      const low = Math.min(...G.tot);
+      const all = hi === low;
+      const lo = G.P.filter((p, i) => G.tot[i] === low);
+      const one = lo[0];
+      if (!G.saved) {
+        vsParty();
+        (one.me && lo.length === 1 ? VSND.lose : VSND.win).call(VSND);
+      }
+      const r = all
+        ? "Side by side, at walking speed. Very dignified."
+        : `Making the noise of ${VS_AN_N[one.an]} is not required. It is strongly encouraged.`;
+      const t = all ? "A tie for first, and also for last" : lo.length > 1 ? `${escH(vsAnd(lo.map(vsNm)))} share the last place` : one.me ? "You finish last" : `${escH(one.nm)} finishes last`;
+      vsPan(vsBill(G, lo, { k: "crawl", x: 10 + Math.min(10, hi - low), r }, t, r));
+    },
+  };
+
+  /* ---------- 3. The bomb ---------- */
+  VG.bomb = {
+    start(G) {
+      const st = CZ_step(EXBY[G.ex.id] || {});
+      for (const p of G.P) p.lw = G.ex.bw ? 0 : Math.max(st, Math.round((p.cw * 0.7) / st) * st);
+      G.st = "ready";
+      G.i = 0;
+    },
+    pics: (G) => ["bg-bunker", "b-calm", "b-worry", "b-panic", "boom", ...G.P.flatMap((p) => [`h-${p.av}-normal`, `h-${p.av}-panic`, `h-${p.av}-soot`])],
+    draw(G) {
+      if (G.st !== "ready") G.st = "ready"; // a fuse can't be picked up again halfway
+      vsKeep(G);
+      const lw = (p) => (G.ex.bw ? "3 reps" : `${kg(p.lw)} kg`);
+      vsShow(
+        "bomb",
+        `<div class="vs-stage bomb"><div class="vs-bg"></div><div class="vs-tt"><h2>The bomb</h2><p>3 clean reps, then pass it on.<br>It explodes whenever it wants.</p></div><div class="vs-ring n${G.P.length}">${G.P.map((p, i) => `<div data-h="${i}"><span>${vsHead(p.av, "normal", "a")}${vsHead(p.av, "panic", "b")}</span><b>${escH(p.nm)}</b><small>${lw(p)}</small></div>`).join("")}</div><div class="vs-bomb" data-m="calm">${vsImg("b-calm", "calm")}${vsImg("b-worry", "worry")}${vsImg("b-panic", "panic")}</div></div><div class="vs-pan slim"><p class="vs-note">Lighter weights, on a machine or a cable. Nothing you can drop on a foot.</p>${vsBtn("light", "Light the fuse", "big tall")}</div>`,
+        { light: () => this.light(G), pass: () => this.pass(G) },
+        "game",
+      );
+    },
+    light(G) {
+      G.st = "tick";
+      G.i = Math.floor(Math.random() * G.P.length);
+      G.t0 = Date.now();
+      G.T = (32 + Math.random() * 44 + (G.P.length - 2) * 8) * 1000;
+      G.m = [0.3 + Math.random() * 0.25, 0.62 + Math.random() * 0.22]; // its face is not a promise
+      VX.s.classList.add("lit");
+      vsPan(vsBtn("pass", "Done, take it!", "big vast"));
+      VSND.noise(0.6, 5000, 1500, 0.35);
+      this.hold(G);
+      this.tick(G);
+    },
+    hold(G) {
+      const p = G.P[G.i];
+      $(".vs-tt", VX.s).innerHTML = `<h2>${p.me ? "You have it" : `${escH(p.nm)} has it`}</h2><p>3 reps${G.ex.bw ? "" : ` at ${kg(p.lw)} kg`}. Go!</p>`;
+      vsAnim($(".vs-tt", VX.s), [{ transform: "scale(.9)" }, { transform: "scale(1.04)" }, { transform: "none" }], { duration: 240 });
+      VX.s.querySelectorAll("[data-h]").forEach((e, i) => e.classList.toggle("has", i === G.i));
+    },
+    tick(G) {
+      const e = (Date.now() - G.t0) / G.T;
+      if (e >= 1) return this.boom(G);
+      const m = e < G.m[0] ? "calm" : e < G.m[1] ? "worry" : "panic";
+      const b = $(".vs-bomb", VX.s);
+      if (b.dataset.m !== m) {
+        b.dataset.m = m;
+        VX.s.dataset.m = m;
+      }
+      G.c = (G.c || 0) + 1;
+      VSND.tick(G.c % 2);
+      const k = m === "panic" ? 1.09 : m === "worry" ? 1.06 : 1.035;
+      vsAnim(b, [{ transform: "none" }, { transform: `scale(${k},${2 - k}) rotate(${G.c % 2 ? 3 : -3}deg)` }, { transform: "none" }], { duration: 230 });
+      vsSparks(m === "calm" ? 65 : m === "worry" ? 58 : 51, 53, { n: 5, k: "star", v: 3.4, s: 4, life: 20, g: 0.1 });
+      vsAfter(Math.max(240, 940 - e * 720), () => this.tick(G));
+    },
+    pass(G) {
+      G.i = (G.i + 1) % G.P.length;
+      VSND.whoosh();
+      vsAnim($(".vs-bomb", VX.s), [{ transform: "none" }, { transform: "translateY(-60px) rotate(180deg)" }, { transform: "rotate(360deg)" }], { duration: 380 });
+      this.hold(G);
+    },
+    boom(G) {
+      vsStopAll();
+      G.st = "boom";
+      const p = G.P[G.i];
+      VSND.boom();
+      vsFlash("#FFF6DC", 420);
+      const s = $(".vs-stage", VX.s);
+      s.classList.add("blown");
+      $(".vs-tt", VX.s).innerHTML = `<h2 class="boom">BOOM</h2>`;
+      $(".vs-pan", VX.s).innerHTML = "";
+      const x = document.createElement("div");
+      x.className = "vs-blast";
+      x.innerHTML = vsImg("boom") + `<span>${vsHead(p.av, "soot")}</span>`;
+      s.appendChild(x);
+      vsAnim(x.firstChild, [{ transform: "scale(.1) rotate(-30deg)" }, { transform: "scale(1.25) rotate(6deg)", offset: 0.45 }, { transform: "none" }], { duration: 620 });
+      vsShake(s, 20, 700);
+      vsSparks(50, 56, { n: 60, v: 15, s: 10, cols: ["#FFD23D", "#FF7A2E", "#FF4B2E", "#4A3A5C"], life: 60 });
+      vsSparks(50, 56, { n: 24, k: "smoke", v: 7, s: 26, cols: ["#4A3A5C", "#6B5A78"], g: -0.04, life: 80 });
+      const r = "The hair grows back. The dignity takes longer.";
+      vsAfter(1300, () => vsPan(vsBill(G, [p], { k: vsSwap(G.ty, "sit"), x: 40, r }, p.me ? "It was in your hands" : `It was in ${escH(p.nm)}’s hands`, r)));
+    },
+  };
+
+  /* ---------- 4. Prove it! ---------- */
+  const VS_MAD = ["Reasonable", "Spicy", "Bold", "Delusional", "Call a friend", "Call a doctor", "Call a priest"];
+  VG.prove = {
+    start(G) {
+      Object.assign(G, { st: "bid", b: Math.floor(Math.random() * G.P.length), bid: VS_R, pot: 10 });
+    },
+    pics: (G) => ["bg-table", ...G.P.flatMap((p) => ["normal", "smug", "win", "shock", "panic"].map((m) => `h-${p.av}-${m}`))],
+    n: (G, p = G.P[G.b]) => Math.max(1, G.bid + p.par - VS_R),
+    draw(G) {
+      vsKeep(G);
+      if (G.st === "lift") return this.lift(G);
+      if (G.st === "ver") G.st = "lift";
+      vsShow(
+        "prove",
+        `<div class="vs-stage prove"><div class="vs-bg"></div><div class="vs-pot"><small>In the pot</small><b></b></div><div class="vs-deck"></div></div><div class="vs-pan"></div>`,
+        { raise: () => this.raise(G), prove: () => this.prove(G) },
+        "game",
+      );
+      this.up(G, true);
+    },
+    up(G, first) {
+      const p = G.P[G.b];
+      const nx = G.P[(G.b + 1) % G.P.length];
+      const lv = Math.min(6, G.bid - VS_R);
+      $(".vs-pot b", VX.s).textContent = vsPenN({ k: vsSwap(G.ty, "jump"), x: G.pot });
+      const c = document.createElement("div");
+      c.className = "vs-card";
+      c.style.setProperty("--r", [-3, 2.4, -1.6, 3.2][G.bid % 4] + "deg");
+      c.innerHTML = `${vsHead(p.av, lv > 3 ? "panic" : "smug")}<span>${p.me ? "You say" : `${escH(p.nm)} says`}</span><b>${vsPl(this.n(G), "rep")}</b><small>at ${G.ex.bw && !p.cw ? "body weight" : vsW(p)}. ${p.me ? "You usually do" : "Usually"} ${p.par}.</small>`;
+      const D = $(".vs-deck", VX.s);
+      D.appendChild(c);
+      while (D.children.length > 3) D.firstChild.remove();
+      vsAnim(c, [{ transform: `translate(${first ? 0 : 60}px,-260px) rotate(24deg)` }, { transform: `rotate(var(--r)) scale(1.03)`, offset: 0.8 }, { transform: "rotate(var(--r))" }], { duration: 340 });
+      vsPan(
+        `<div class="vs-mad"><p><span>Level of madness</span><b>${VS_MAD[lv]}</b></p><div>${VS_MAD.map((_, i) => `<i class="${i <= lv ? "on" : ""}"></i>`).join("")}</div></div><p class="vs-lab c">${nx.me ? "Your move" : `${escH(nx.nm)}, your move`}</p><div class="vs-2 bid">${lv >= 6 ? vsBtn("raise", "Nobody<br>believes more", "soft") : vsBtn("raise", `I can do<br>${G.bid + 1 + nx.par - VS_R}`, "soft")}${vsBtn("prove", "PROVE IT!", "red")}</div>`,
+      );
+      if (lv >= 6) $('[data-v="raise"]', VX.s).disabled = true;
+    },
+    raise(G) {
+      G.b = (G.b + 1) % G.P.length;
+      G.bid++;
+      G.pot = Math.min(24, G.pot + 2);
+      vsKeep(G);
+      VSND.coin();
+      vsSparks(50, 12, { n: 10, k: "dot", cols: ["#E3263A", "#FFC933", "#2F7DFF", "#FFFFFF"], v: 5, s: 12, life: 34 });
+      this.up(G);
+    },
+    prove(G) {
+      G.st = "lift";
+      G.r = this.n(G);
+      VSND.stamp();
+      vsSlam("PROVE IT!", 900, "red");
+      vsAfter(700, () => this.draw(G));
+    },
+    lift(G) {
+      const p = G.P[G.b];
+      vsShow(
+        "prove",
+        `<div class="vs-stage prove dim"><div class="vs-bg"></div><div class="vs-tt"><h2>Silence,<br>please.</h2><p>${p.me ? "You said" : `${escH(p.nm)} said`} ${vsPl(this.n(G), "rep")}${G.ex.bw ? "" : ` at ${vsW(p)}`}. Everybody is watching.</p></div><div class="vs-big">${vsHead(p.av, "panic")}</div></div><div class="vs-pan">${vsStep("r", G.r, "clean reps", "huge")}${vsBtn("ok", "That’s all of them", "big")}</div>`,
+        { ...vsSteps(G), ok: () => this.verdict(G) },
+        "game",
+      );
+    },
+    verdict(G) {
+      const p = G.P[G.b];
+      const ok = G.r >= this.n(G);
+      const lg = p.me ? vsLog(G, p.cw, G.r) : null;
+      const lo = ok ? G.P.filter((x) => x !== p) : [p];
+      G.st = "ver";
+      const r = ok ? "And nobody says “half reps”." : "Counting out loud, so that everyone can enjoy it.";
+      vsShow(
+        "prove",
+        `<div class="vs-stage prove"><div class="vs-bg"></div><div class="vs-big hi">${vsHead(p.av, ok ? "win" : "shock")}</div><div class="vs-stamp ${ok ? "ok" : ""}"><b>${ok ? "LEGEND" : "LIAR"}</b></div></div><div class="vs-pan"></div>`,
+        {},
+        "game",
+      );
+      const t = ok
+        ? `${p.me ? "You did it" : `${escH(p.nm)} did it`}. Everyone else pays`
+        : `${p.me ? "You stopped" : `${escH(p.nm)} stopped`} at ${G.r}. ${p.me ? "You pay" : `${escH(p.nm)} pays`}`;
+      vsPan(vsBill(G, lo, { k: vsSwap(G.ty, "jump"), x: G.pot, r }, t, r));
+      vsAfter(260, () => {
+        VSND.stamp();
+        vsShake($(".vs-stage", VX.s), 8, 240);
+        if (ok) {
+          vsParty();
+          vsAfter(200, () => VSND.win());
+        } else vsAfter(200, () => VSND.lose());
+      });
+      vsRec(lg);
+    },
+  };
+
+  /* ---------- the wheel of regret ---------- */
+  const VS_SEG = [
+    ["Burpees", "#FF7A2E", "#2A0F00", "burpee", 12, "With a thank you after each one."],
+    ["Wall sit", "#FFD23D", "#231A00", "sit", 40, "The winner tells you about their weekend."],
+    ["Bear crawl", "#35C46D", "#04200F", "crawl", 15, "Growling optional. Recommended."],
+    ["Joker", "#F4F6FA", "#1C1626", "joker", 1, "The winner chooses. Choose wisely, there’s always a rematch."],
+    ["Plank", "#3F8CFF", "#03132F", "plank", 45, "Eye contact with the winner is mandatory."],
+    ["Squat jumps", "#FF7FAE", "#33081A", "jump", 15, "Count out loud in a language you don’t speak."],
+    ["Climbers", "#A182FF", "#180A38", "climb", 30, "Name your excuses, one per climb."],
+    ["Plate duty", "#4FCBB4", "#03211A", "plate", 1, "Put away everybody’s plates. With a smile."],
+  ];
+  const VS_SEG_LEGS = [
+    ["Push-ups", "#FF7A2E", "#2A0F00", "push", 12, "With a thank you after each one."],
+    ["Plank", "#FFD23D", "#231A00", "plank", 45, "The winner tells you about their weekend."],
+    ["Bear crawl", "#35C46D", "#04200F", "crawl", 15, "Growling optional. Recommended."],
+    ["Joker", "#F4F6FA", "#1C1626", "joker", 1, "The winner chooses. Choose wisely, there’s always a rematch."],
+    ["Long plank", "#3F8CFF", "#03132F", "plank", 60, "Eye contact with the winner is mandatory."],
+    ["Slow push-ups", "#FF7FAE", "#33081A", "push", 8, "Three seconds down. Yes, really."],
+    ["Climbers", "#A182FF", "#180A38", "climb", 30, "Name your excuses, one per climb."],
+    ["Plate duty", "#4FCBB4", "#03211A", "plate", 1, "Put away everybody’s plates. With a smile."],
+  ];
+  const vsWheel = (L) => {
+    const R = 166;
+    const P = (a) => `${(170 + R * Math.cos(a)).toFixed(1)} ${(170 + R * Math.sin(a)).toFixed(1)}`;
+    const s = (Math.PI * 2) / L.length;
+    return `<svg viewBox="0 0 340 340" aria-hidden="true"><defs><radialGradient id="vswg"><stop offset=".3" stop-color="#fff" stop-opacity=".22"/><stop offset=".72" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".34"/></radialGradient></defs>${L.map((x, i) => {
+      const a = i * s - Math.PI / 2;
+      return `<path d="M170 170L${P(a - s / 2)}A${R} ${R} 0 0 1 ${P(a + s / 2)}Z" fill="${x[1]}" stroke="rgba(20,16,38,.55)" stroke-width="2.5"/><text transform="rotate(${((a * 180) / Math.PI).toFixed(1)} 170 170) translate(320 177)" text-anchor="end" fill="${x[2]}">${x[0]}</text>`;
+    }).join("")}<circle cx="170" cy="170" r="${R}" fill="url(#vswg)"/></svg>`;
+  };
+  VG.wheel = {
+    start(G) {
+      this.go(G);
+      return false;
+    },
+    go(G, lo) {
+      const quiz = G.g === "quiz";
+      const L = G.party ? VS_SEG_HOME : G.ty === "legs" ? VS_SEG_LEGS : VS_SEG;
+      let who = lo && lo.length ? lo : G.P.length > 1 ? [G.P[1]] : [G.P[0]];
+      let rot = 0;
+      let busy = false;
+      let k = -1;
+      let twice = false;
+      const DN = L.map((_, i) => (i % 2 ? ["Nothing", "#F4F6FA", "#1C1626"] : ["Double", "#E3263A", "#FFFFFF"]));
+      const you = () => who.length === 1 && who[0].me;
+      const names = () => escH(vsAnd(who.map(vsNm)));
+      const idle = () =>
+        vsPan(`<p class="vs-note big">${you() || (who.length > 1 && who.some((p) => p.me)) ? `${names()} lost.` : `${names()} lost.`} Science decides the rest.</p>${vsBtn("spin", "Spin", "big tall")}`);
+      const face = () => ($(".vs-hub span", VX.s).innerHTML = vsHead(who[0].av, "shock"));
+      vsReady(["wheel", "hub", "pointer", ...G.P.map((p) => `h-${p.av}-shock`)]).then(() => {
+        vsShow(
+          "wheel",
+          `<div class="vs-stage wheel"><h2 class="vs-q">The wheel of regret</h2>${
+            lo && lo.length ? "" : G.P.length > 1 ? `<div class="vs-chips">${G.P.map((p, i) => `<button data-v="who" data-a="${i}" aria-pressed="${who.includes(p)}">${vsHead(p.av, "shock")}${escH(p.nm)}</button>`).join("")}</div>` : ""
+          }<div class="vs-wheel"><div class="vs-spin">${vsWheel(L)}</div>${vsImg("wheel", "rim")}<div class="vs-hub">${vsImg("hub")}<span></span></div>${vsImg("pointer", "ptr")}</div></div><div class="vs-pan"></div>`,
+          {
+            who(a) {
+              if (busy) return;
+              who = [G.P[+a]];
+              VX.s.querySelectorAll(".vs-chips button").forEach((b, i) => b.setAttribute("aria-pressed", i === +a));
+              VSND.tap();
+              twice = false;
+              $(".vs-spin", VX.s).innerHTML = vsWheel(L);
+              face();
+              idle();
+            },
+            spin: () => spin(false),
+            dbl: () => {
+              twice = true;
+              $(".vs-spin", VX.s).innerHTML = vsWheel(DN);
+              spin(true);
+            },
+            pay: () => vsPay(G, who, pen(), G.g === "wheel" ? null : quiz ? () => VG.quiz.next(G) : () => vsStart(G.g)),
+            free: () => (quiz ? VG.quiz.next(G) : vsClose()),
+            again: () => {
+              twice = false;
+              $(".vs-spin", VX.s).innerHTML = vsWheel(L);
+              idle();
+            },
+          },
+          "game",
+        );
+        face();
+        idle();
+      });
+      let res = null;
+      const pen = () => ({ k: res[3], x: res[4] * (twice ? 2 : 1) * (quiz && res[3] !== "joker" ? G.pm : 1), r: res[5] });
+      const spin = (dn) => {
+        if (busy) return;
+        busy = true;
+        const n = Math.floor(Math.random() * L.length);
+        const to = Math.ceil(rot / 360) * 360 + 1800 + (360 - n * 45) + Math.round(Math.random() * 30 - 15);
+        const w = $(".vs-spin", VX.s);
+        const from = rot;
+        const ms = REDUCED ? 500 : 4200;
+        vsPan(`<p class="vs-note big">Please hold on to your dignity…</p>${vsBtn("spin", "Spinning", "big tall")}`);
+        $('[data-v="spin"]', VX.s).disabled = true;
+        const t0 = performance.now();
+        let pin = Math.floor((from + 22.5) / 45);
+        const step = (now) => {
+          if (!VX.el || !w.isConnected) return;
+          const q = Math.min(1, Math.max(0, (now - t0) / ms));
+          rot = from + (to - from) * (1 - (1 - q) ** 3.4);
+          w.style.transform = `rotate(${rot}deg)`;
+          const pn = Math.floor((rot + 22.5) / 45);
+          if (pn !== pin) {
+            pin = pn;
+            VSND.tick();
+            vsAnim($(".ptr", VX.s), [{ transform: "translateX(-50%) rotate(-16deg)" }, { transform: "translateX(-50%)" }], { duration: 150 });
+          }
+          if (q < 1) return requestAnimationFrame(step);
+          busy = false;
+          k = n;
+          if (dn) return dub(k % 2 === 0);
+          res = L[k];
+          VSND.stamp();
+          VX.s.classList.add("won");
+          vsSparks(50, 24, { n: 26, v: 9 });
+          vsPan(
+            `<h2>${vsPenN(pen())}</h2><p class="vs-note">${escH(res[5])}</p><div class="vs-2">${vsBtn("pay", res[3] === "joker" ? "Done" : "Pay up", "")}${res[3] === "joker" || res[3] === "plate" ? vsBtn("again", "Spin again", "soft") : vsBtn("dbl", "Double or nothing", "soft")}</div>`,
+          );
+        };
+        requestAnimationFrame(step);
+      };
+      const dub = (dbl) => {
+        if (dbl) {
+          VSND.lose();
+          vsPan(`<h2>${vsPenN(pen())}</h2><p class="vs-note">Double it is. The wheel remembers greed.</p>${vsBtn("pay", "Pay up", "big")}`);
+        } else {
+          VSND.win();
+          vsParty();
+          vsPan(`<h2>Free as a bird</h2><p class="vs-note">Nothing to pay. Leave now, before somebody asks for a recount.</p>${vsBtn("free", quiz ? "Next question" : "Run away", "big")}`);
+        }
+      };
+    },
+  };
+
+
+  /* ---------- 5. Know-it-all: guess the number. At the gym, or at a party where nothing counts ---------- */
+  /* id, question, unit, short form (# = the number), from, to, step, answer, what the owl says after it.
+     Straight scales on purpose: the furthest on the screen is the furthest for real. Checked on 26 Dec 2026, sources in the
+     project folder. Questions that change every year carry their date. */
+  const VS_Q = [
+    // money
+    ["tesla", "How much money did Tesla bring in during 2025?", "billion dollars", "$# bn", 0, 250, 5, 94.8, "$94.8 billion. After paying for everything, 3.8 billion was left. Even the rich have rent."],
+    ["apple", "How much profit does Apple make every second?", "dollars", "$#", 0, 15000, 250, 4190, "About $4,190 a second in its 2026 financial year. It made more during your guess than you did this month."],
+    ["musk", "How much richer did Elon Musk get in 2026?", "billion dollars", "$# bn", 0, 500, 10, 203, "$203 billion by 23 December, says Forbes. That is about 570 million a day, rest days included."],
+    ["davinci", "What did the most expensive painting ever sold cost?", "million dollars", "$# M", 0, 600, 10, 450.3, "$450 million, Leonardo’s Salvator Mundi, 2017. Some experts doubt that he painted all of it."],
+    ["banana", "In 2024, what did somebody pay for a banana taped to a wall?", "million dollars", "$# M", 0, 8, 0.2, 6.2, "$6.2 million. Then the buyer ate it. Most expensive potassium in history."],
+    ["pizza", "In 2010, how many bitcoins did a man pay for two pizzas?", "bitcoins", "#", 0, 12000, 200, 10000, "10,000. No tip."],
+    ["neymar", "How much did Paris pay for Neymar in 2017?", "million euros", "€# M", 0, 400, 10, 222, "€222 million. In 500-euro notes, that is almost half a tonne of paper."],
+    ["friends", "What did each of the six Friends earn per episode, at the end?", "dollars", "$#", 0, 3000000, 50000, 1000000, "One million dollars each, for 22 minutes. Could they BE any richer?"],
+    ["bowl", "What did the priciest 30-second ad cost at the 2026 Super Bowl?", "million dollars", "$# M", 0, 25, 0.5, 10, "$10 million. That is 333,000 dollars a second, to sell crisps."],
+    ["eras", "How much money did Taylor Swift’s Eras Tour take in tickets?", "billion dollars", "$# bn", 0, 6, 0.1, 2.08, "About $2.08 billion in 149 shows. You were in the queue, weren’t you?"],
+    // sweat
+    ["deadlift", "What is the heaviest deadlift ever done?", "kg", "# kg", 300, 700, 10, 511, "511 kg, Raúl Flores, 2026. That is a concert grand piano, lifted without a word of complaint."],
+    ["pushups", "What is the record for push-ups in one hour, chest to the floor?", "push-ups", "#", 0, 3500, 50, 2214, "2,214, Ilja Mazar, 2026. One every 1.6 seconds. Remember that in a minute."],
+    ["pullups", "How many pull-ups is the record in 24 hours?", "pull-ups", "#", 0, 15000, 250, 12345, "12,345, Enrique Zapata, 2026. It looks like a joke password. It is not."],
+    ["plank", "How long is the longest plank ever held?", "hours", "# h", 0, 24, 0.5, 9.65, "9 hours and 38 minutes, Josef Šálek, 2023. You may never complain about 45 seconds again."],
+    ["ronnie", "How many times did Ronnie Coleman win Mr. Olympia?", "times", "#×", 0, 20, 1, 8, "Eight, all in a row. Light weight, baby."],
+    ["marathon", "How many minutes did the fastest marathon ever take?", "minutes", "# min", 100, 180, 2, 119.5, "1:59:30, Sabastian Sawe, London 2026. He was home before most people found their shoes."],
+    ["fours", "How fast can a human run 100 metres on all fours?", "seconds", "# s", 0, 60, 1, 14.55, "14.55 seconds, Ryusei Yonee, 2025. Most people are slower on two legs."],
+    ["bolt", "What was Usain Bolt’s top speed?", "km/h", "# km/h", 20, 70, 1, 44.7, "44.7 km/h. An angry house cat does 48."],
+    ["hotdogs", "How many hot dogs is the record in 10 minutes?", "hot dogs", "#", 0, 100, 2, 76, "76, Joey Chestnut, 2021. With the buns. Without regrets."],
+    ["treadmill", "When did English prisons start punishing people with a treadmill?", "year", "#", 1700, 2000, 5, 1818, "1818. Today people pay monthly for the same thing."],
+    ["fat", "How many calories are in one kilo of body fat?", "kcal", "# kcal", 0, 15000, 250, 7700, "About 7,700. Now you know why it is so loyal."],
+    ["heart", "How many times does your heart beat in a day?", "beats", "#", 0, 300000, 5000, 100000, "About 100,000. And it has never asked for a rest day."],
+    ["bones", "How many bones does an adult have?", "bones", "#", 0, 500, 10, 206, "206. You were born with about 300. Nobody stole them, they grew together."],
+    // animals
+    ["wombat", "How many cube-shaped poops can a wombat make in one night?", "cubes", "#", 0, 300, 5, 100, "Up to 100. Yes, cubes. They don’t roll away, and that is the whole idea."],
+    ["pee", "How long does an elephant pee for?", "seconds", "# s", 0, 180, 3, 21, "About 21 seconds. Same as a cow, same as you. Scientists really measured this."],
+    ["snail", "How far did the fastest racing snail get in two minutes?", "cm", "# cm", 0, 200, 5, 33, "33 cm, a snail called Archie, 1995. He never gave an interview."],
+    ["elephant", "How long is an elephant pregnant?", "months", "# months", 0, 36, 1, 22, "22 months. Then out comes a baby of 100 kilos. Respect."],
+    ["octopus", "How many hearts does an octopus have?", "hearts", "#", 0, 12, 1, 3, "Three. Two of them only work for the gills. Every team has those."],
+    ["chicken", "How long is the longest recorded flight of a chicken?", "seconds", "# s", 0, 90, 2, 13, "13 seconds. Chickens have always been more into leg day."],
+    // food
+    ["chocolate", "How much chocolate does a Swiss person eat in a year?", "kg", "# kg", 0, 40, 1, 10.3, "10.3 kg in 2025. That is a hundred bars. If you didn’t, somebody had yours."],
+    ["cheese", "And how much cheese does a Swiss person eat in a year?", "kg", "# kg", 0, 60, 1, 23.7, "23.7 kg in 2025. The holes are not included."],
+    ["bigmac", "One man has eaten a Big Mac almost every day since 1972. How many is that?", "Big Macs", "#", 0, 50000, 1000, 35000, "Don Gorske ate number 35,000 in March 2025. He is doing fine, thank you."],
+    ["pepper", "How hot is the hottest pepper in the world? A jalapeño has 5,000.", "Scoville", "#", 0, 5000000, 100000, 2690000, "Pepper X, 2.69 million. The man who grew it ate one and felt it for three and a half hours."],
+    ["pumpkin", "How heavy was the heaviest pumpkin ever?", "kg", "# kg", 0, 2500, 50, 1431.5, "1,431 kg, October 2026. That is a family car, but orange."],
+    ["cola", "When was Coca-Cola invented?", "year", "#", 1800, 2000, 5, 1886, "1886, in a pharmacy, against headaches. It is still sold as if it helped."],
+    // sky and planet
+    ["sun", "How many seconds does sunlight need to reach you?", "seconds", "# s", 0, 1800, 30, 499, "About 500, so 8 minutes and 20 seconds. The Sun you see is already old news."],
+    ["lightning", "How hot is a lightning bolt?", "°C", "#°", 0, 50000, 1000, 30000, "About 30,000 °C. Five times the surface of the Sun, for free."],
+    ["earths", "How many Earths fit inside the Sun?", "Earths", "#", 0, 4000000, 50000, 1300000, "About 1.3 million. And you said the squat rack was crowded."],
+    ["venus", "How long is one day on Venus?", "Earth days", "# days", 0, 300, 5, 243, "243 Earth days, longer than its year. Imagine that Monday."],
+    ["mariana", "How deep is the deepest point of the ocean?", "metres", "# m", 0, 20000, 500, 10935, "Almost 11 km. Put Everest in it, and there are still 2 km of water on top."],
+    ["moon", "How far away is the Moon?", "km", "# km", 0, 1000000, 20000, 384400, "384,400 km. All the other planets would just about fit in between."],
+    // history
+    ["guillotine", "When did France use the guillotine for the last time?", "year", "#", 1750, 2000, 5, 1977, "1977. The same year as the first Star Wars."],
+    ["nintendo", "When was Nintendo founded?", "year", "#", 1850, 2000, 5, 1889, "1889. They made playing cards. Mario had to wait almost a century."],
+    ["oxford", "Since when have people been taught at Oxford?", "year", "#", 900, 2000, 20, 1096, "Since 1096. It is older than the Aztec capital. Some of the jokes too."],
+    ["war", "How long was the shortest war in history?", "minutes", "# min", 0, 180, 3, 38, "38 minutes, Britain against Zanzibar, 1896. Some warm-ups take longer."],
+    ["fax", "When was the fax machine patented?", "year", "#", 1800, 2000, 5, 1843, "1843, before the telephone. A samurai could have sent a fax to Abraham Lincoln."],
+    ["email", "When was the first e-mail sent?", "year", "#", 1940, 2010, 2, 1971, "1971. The first spam came in 1978. It took them only seven years."],
+    ["appenzell", "When did the last Swiss canton let women vote?", "year", "#", 1900, 2020, 2, 1990, "1990, Appenzell Innerrhoden. And only because a court told them to."],
+    ["bunkers", "How many bunkers and shelters does Switzerland have?", "bunkers", "#", 0, 600000, 10000, 370000, "More than 370,000. Room for everybody, and for the cheese."],
+    // buildings
+    ["eiffel", "How many steps go up to the top of the Eiffel Tower?", "steps", "#", 0, 4000, 50, 1665, "1,665. There is a lift. It’s for people who won their question."],
+    ["wall", "How long is the Great Wall of China, with all its branches?", "km", "# km", 0, 40000, 1000, 21196, "21,196 km. Halfway around the Earth, and people still got over it."],
+    ["burj", "How many floors does the tallest building in the world have?", "floors", "#", 0, 250, 5, 163, "163, the Burj Khalifa in Dubai. Leg day, if the lift is broken."],
+    // people are strange
+    ["oldest", "How old was the oldest person ever?", "years", "#", 100, 150, 1, 122, "122, Jeanne Calment. She gave up smoking at 117. Never too late."],
+    ["awake", "How long did a 17-year-old stay awake for a school project?", "hours", "# h", 0, 400, 8, 264, "264 hours, eleven days, Randy Gardner, 1963. He passed."],
+    ["hiccups", "How long did the longest hiccups last?", "years", "# years", 0, 90, 2, 68, "68 years, Charles Osborne. It started while he was weighing a pig."],
+    ["shirts", "How many T-shirts did one man wear at the same time?", "T-shirts", "#", 0, 400, 10, 260, "260, Ted Hastings, 2019. Finally the arms he always wanted."],
+    ["ducks", "In 1992 a ship lost a cargo of bath toys. How many went for a swim?", "toys", "#", 0, 50000, 1000, 28800, "28,800. For years, rubber ducks landed on beaches all over the world."],
+    ["kiss", "How long was the longest kiss ever?", "hours", "# h", 0, 100, 2, 58.6, "58 hours and 35 minutes, Thailand, 2013. Then Guinness closed the category, out of worry."],
+    ["fart", "How many times a day does a normal person fart?", "times", "#", 0, 100, 2, 32, "32, measured in 2026 with smart underwear. Before that people were simply asked, and they said 14."],
+    ["tuna", "How far has a frozen tuna been thrown?", "metres", "# m", 0, 80, 2, 37.2, "37.2 metres, Sean Carlin, 1998. He also threw the hammer at the Olympics. The tuna went better."],
+    // small world
+    ["shark", "How many times has Baby Shark been watched on YouTube?", "billion views", "# bn", 0, 25, 0.5, 16.6, "16.6 billion in February 2026. Two for every human. Sorry, it is in your head now."],
+    ["goals", "How many goals were scored at the 2026 World Cup?", "goals", "#", 0, 500, 10, 308, "308 in 104 matches. Almost three each, and none of them by you."],
+    ["medal", "How much real gold is in the gold medal of the 2026 Olympics?", "grams", "# g", 0, 200, 4, 6, "6 grams out of 506. The rest is silver, and a lot of early mornings."],
+    ["lego", "In how many ways can you stick six 2×4 LEGO bricks together?", "million ways", "# M", 0, 1500, 25, 915, "915 million. And you still step on the one that was left."],
+  ];
+  // body weight only, in a living room. x = how many or how long, doubled after two identical answers
+  const VS_HOME = [
+    { k: "push", x: 10, r: "Chest to the carpet. The carpet has seen worse." },
+    { k: "hand", x: 3, r: "Against a wall if you like. Move the glasses first, then the television." },
+    { k: "flam", x: 30, r: "If the other foot touches the floor, the clock starts again." },
+    { k: "burpee", x: 8, r: "The neighbours below say hello." },
+    { k: "dance", x: 20, r: "For the winner, who also picks the song. No filming. All right, a little filming." },
+    { k: "crab", x: 1, r: "And back. Bring something for everyone. Good luck carrying it." },
+    { k: "sit", x: 40, r: "The winner tells you about their week. In detail." },
+    { k: "low", x: 5, r: "Sit cross-legged, then get up. No hands, no knees, no furniture." },
+    { k: "plank", x: 40, r: "Meanwhile the others discuss your answer." },
+    { k: "slow", x: 20, r: "Ten seconds down, ten seconds up. The face is free of charge." },
+    { k: "jump", x: 12, r: "Land like a cat, not like a wardrobe." },
+    { k: "bear", x: 1, r: "On hands and feet, knees off the floor. Growling is optional." },
+  ];
+  const VS_BRAIN = [
+    { k: "push", x: 12, r: "One for every fact you thought you knew." },
+    { k: "burpee", x: 8, r: "Knowledge hurts. This hurts more." },
+    { k: "plank", x: 40, r: "Use the time to read an encyclopaedia." },
+    { k: "jump", x: 12, r: "Blood to the brain. It was about time." },
+    { k: "sit", x: 40, r: "Think about what you said." },
+    { k: "climb", x: 24, r: "Say your wrong answer out loud on every tenth." },
+    { k: "crawl", x: 15, r: "Past the mirror, so that you both see it." },
+  ];
+  const VS_SEG_HOME = [
+    ["Push-ups", "#FF7A2E", "#2A0F00", "push", 12, "Chest to the carpet, ego in the wardrobe."],
+    ["One leg", "#FFD23D", "#231A00", "flam", 30, "If the other foot touches the floor, the clock starts again."],
+    ["Bear crawl", "#35C46D", "#04200F", "bear", 1, "Growling optional. Recommended."],
+    ["Joker", "#F4F6FA", "#1C1626", "joker", 1, "The winner chooses. Choose wisely, there’s always a next question."],
+    ["Handstand", "#3F8CFF", "#03132F", "hand", 3, "Against a wall if you like. Move the glasses first."],
+    ["Dance", "#FF7FAE", "#33081A", "dance", 20, "For the winner, who also picks the song."],
+    ["No hands", "#A182FF", "#180A38", "low", 5, "Sit cross-legged, then get up. No hands, no knees, no furniture."],
+    ["Crab walk", "#4FCBB4", "#03211A", "crab", 1, "And back. Bring something for everyone."],
+  ];
+  const vsQ = (G) => VS_Q.find((q) => q[0] === G.q) || VS_Q[0];
+  const vsQn = (q, v) => (q[2] === "year" ? String(v) : (+(+v).toFixed(2)).toLocaleString("en"));
+  const vsQs = (q, v) => (v ? q[3] : q[3].replace(/ (bn|M)$/, "")).replace("#", vsQn(q, v)); // "$95 bn"
+  const vsQv = (q, i) => q[4] + i * q[6]; // the number behind stop i of the slider
+  const vsQN = (q) => Math.round((q[5] - q[4]) / q[6]);
+  VG.quiz = {
+    start(G) {
+      Object.assign(G, { st: "hi", party: false, m: 1, no: 0, sc: G.P.map(() => 0), paid: G.P.map(() => 0), seed: Math.floor(Math.random() * 99) });
+    },
+    pics: (G) => ["bg-quiz", "owl-quiz", "bg-gym", "bg-party", `f-${G.P[0].av}-push`, `f-${G.P[1].av}-dance`, ...G.P.flatMap((p) => ["normal", "smug", "win", "shock"].map((m) => `h-${p.av}-${m}`))],
+    draw(G) {
+      if (G.st === "ask") return this.ask(G);
+      if (G.st === "show") return this.show(G, true);
+      if (G.st === "end") return this.end(G);
+      const again = () => vsStart("quiz");
+      vsShow(
+        "quiz",
+        `<div class="vs-stage quiz"><div class="vs-bg"></div><div class="vs-tt"><h2>Know-it-all</h2><p>One question, one number.<br>The furthest guess gets sweaty.</p></div><div class="vs-host">${vsImg("owl-quiz")}</div></div>
+        <div class="vs-pan"><div class="vs-crew">${G.P.map((p, i) => `<button data-v="off" data-a="${i}"${p.me || G.P.length < 3 ? " disabled" : ""} aria-label="${p.me ? "You" : `Remove ${escH(p.nm)}`}">${vsHead(p.av, "smug")}<b>${escH(p.nm)}</b></button>`).join("")}${G.P.length < 6 ? `<button data-v="add" class="add" aria-label="Add a friend"><i>${VS_PLU}</i><b>Add</b></button>` : ""}</div>
+        <p class="vs-note">Two identical answers? <b>The next penalty is doubled.</b></p>
+        <div class="vs-where"><button data-v="gym" class="w-gym">${vsImg(`f-${G.P[0].av}-push`)}<b>At the gym</b><small>Between two sets</small></button><button data-v="party" class="w-party">${vsImg(`f-${G.P[1].av}-dance`)}<b>At a party</b><small>Nothing counts</small></button></div></div>`,
+        {
+          gym: () => this.go(G, false),
+          party: () => this.go(G, true),
+          add: () => vsAdd(again, true),
+          off(a) {
+            vsSave((v) => (v.on = v.on.filter((id) => id !== G.P[+a].id)));
+            VSND.tap();
+            again();
+          },
+        },
+        "game",
+      );
+    },
+    go(G, party) {
+      G.party = party;
+      VSND.coin();
+      this.next(G);
+    },
+    // a question nobody has seen on this phone yet; when they're all used up, it starts again
+    next(G) {
+      let seen = [];
+      try {
+        seen = JSON.parse(lsGet("aub.vsq") || "[]");
+      } catch (e) {}
+      let L = VS_Q.filter((q) => !seen.includes(q[0]));
+      if (!L.length) {
+        L = VS_Q.filter((q) => q[0] !== G.q);
+        seen = [];
+      }
+      const q = vsPick(L);
+      lsSet("aub.vsq", JSON.stringify([...seen, q[0]]));
+      Object.assign(G, { st: "ask", q: q[0], a: [], no: G.no + 1, saved: false, lo: null });
+      this.ask(G);
+    },
+    top: (G) => `<div class="vs-qtop"><span>Question ${G.no}</span>${G.m > 1 ? `<b>Penalty ×${G.m}</b>` : ""}</div>`,
+    ask(G) {
+      const q = vsQ(G);
+      vsKeep(G);
+      vsShow(
+        "quiz",
+        `<div class="vs-stage quiz"><div class="vs-bg"></div>${this.top(G)}<div class="vs-qa"><p class="vs-qq">${q[1]}</p><div class="vs-host">${vsImg("owl-quiz")}</div></div></div><div class="vs-pan q"></div>`,
+        { less: () => this.set(G, G.v - 1, true), more: () => this.set(G, G.v + 1, true), ok: () => this.lock(G) },
+        "game",
+      );
+      this.turn(G);
+    },
+    // everybody answers on the same phone, one after the other; the slider always starts in the middle, so it gives nothing away
+    turn(G) {
+      const q = vsQ(G);
+      const N = vsQN(q);
+      const p = G.P[G.a.length];
+      G.v = Math.round(N / 2);
+      vsPan(
+        `<div class="vs-turn">${vsHead(p.av, "smug")}<span><b>${p.me ? "Your guess" : `${escH(p.nm)}, your guess`}</b><small>${G.P.length > 2 ? "The others look away" : `${escH(p.me ? G.P.find((x) => x !== p).nm : "You")} look${p.me ? "s" : ""} away`}</small></span><i>${G.P.length > 4 ? `${G.a.length + 1} of ${G.P.length}` : G.P.map((x, i) => (i === G.a.length ? "" : `<em class="${i < G.a.length ? "ok" : ""}">${vsHead(x.av, "normal")}</em>`)).join("")}</i></div>
+        ${vsStep("q", "", q[2], "huge q")}
+        <div class="vs-sl" style="--c:${VS_AC[p.av]}"><i class="t"><i></i></i><input type="range" min="0" max="${N}" step="1" value="${G.v}" aria-label="Your guess"><span class="k">${vsHead(p.av, "normal")}</span><small>${vsQs(q, q[4])}</small><small>${vsQs(q, q[5])}</small></div>
+        ${vsBtn("ok", "Move the slider", "big")}`,
+      );
+      const b = $('[data-v="ok"]', VX.s);
+      b.disabled = true;
+      const w = $(".vs-sl", VX.s);
+      const inp = $("input", w);
+      const at = (e) => {
+        const r = w.getBoundingClientRect();
+        this.set(G, Math.round(((e.clientX - r.left - 30) / (r.width - 60)) * N), true);
+      };
+      w.addEventListener("pointerdown", (e) => {
+        if (w.setPointerCapture) w.setPointerCapture(e.pointerId);
+        w.classList.add("on");
+        at(e);
+      });
+      w.addEventListener("pointermove", (e) => w.classList.contains("on") && at(e));
+      for (const t of ["pointerup", "pointercancel"]) w.addEventListener(t, () => w.classList.remove("on"));
+      inp.addEventListener("input", () => this.set(G, +inp.value, true));
+      this.set(G, G.v);
+    },
+    set(G, v, mine) {
+      const q = vsQ(G);
+      const N = vsQN(q);
+      const n = Math.min(N, Math.max(0, v));
+      const w = $(".vs-sl", VX.s);
+      if (!w) return;
+      if (mine) {
+        const b = $('[data-v="ok"]', VX.s);
+        b.disabled = false;
+        b.textContent = "Lock it in";
+        if (n !== G.v) VSND.tick(n % 5 === 0);
+      }
+      G.v = n;
+      $("input", w).value = n;
+      $("input", w).setAttribute("aria-valuetext", `${vsQn(q, vsQv(q, n))} ${q[2]}`);
+      w.style.setProperty("--x", n / N);
+      const e = $('[data-st="q"] b', VX.s);
+      const t = vsQn(q, vsQv(q, n));
+      e.textContent = t;
+      e.style.setProperty("--n", Math.max(3, vsQn(q, q[5]).length));
+    },
+    lock(G) {
+      G.a.push(G.v);
+      G.v = null;
+      VSND.stamp();
+      vsAnim($(".vs-host", VX.s), [{ transform: "none" }, { transform: "translateY(-12px) rotate(-3deg)" }, { transform: "none" }], { duration: 300 });
+      if (G.a.length < G.P.length) {
+        vsKeep(G);
+        return this.turn(G);
+      }
+      this.judge(G);
+      this.show(G);
+    },
+    // who was the furthest, who was the closest, and what it costs. Nobody is told before the line has stopped
+    judge(G) {
+      const q = vsQ(G);
+      const d = G.a.map((i) => Math.abs(vsQv(q, i) - q[7]));
+      const eq = (a, b) => Math.abs(a - b) < q[6] * 1e-6;
+      const hi = Math.max(...d);
+      const low = Math.min(...d);
+      const same = G.a.every((x) => x === G.a[0]);
+      const twin = new Set(G.a).size < G.a.length;
+      const hit = Math.round((q[7] - q[4]) / q[6]);
+      const exact = G.a.includes(hit);
+      G.top = G.a.map((_, i) => i).filter((i) => (exact ? G.a[i] === hit : eq(d[i], low)));
+      // on the nose: everybody else pays
+      G.lo = same ? [] : exact ? G.a.map((_, i) => i).filter((i) => G.a[i] !== hit) : G.a.map((_, i) => i).filter((i) => eq(d[i], hi));
+      G.exact = exact;
+      G.twin = twin;
+      for (const i of G.top) G.sc[i] += exact ? 3 : 1;
+      for (const i of G.lo) G.paid[i]++;
+      const L = G.party ? VS_HOME : VS_BRAIN;
+      const x = L[(G.seed + G.no * 5) % L.length];
+      const k = G.party ? x.k : vsSwap(G.ty, x.k);
+      G.pen = { k, x: x.x * G.m, r: x.r };
+      G.pm = G.m;
+      G.m = twin ? Math.min(4, (G.lo.length ? 1 : G.m) * 2) : G.lo.length ? 1 : G.m;
+      G.st = "show";
+    },
+    show(G, quick) {
+      const q = vsQ(G);
+      const N = vsQN(q);
+      const T1 = Math.min(1, Math.max(0, (q[7] - q[4]) / (q[5] - q[4])));
+      vsKeep(G);
+      vsShow(
+        "quiz",
+        `<div class="vs-stage quiz show${G.P.length > 3 ? " many" : ""}"><div class="vs-bg"></div><div class="vs-owl">${vsImg("owl-quiz")}<p><span>${q[1]}</span><span class="h">${q[8]}</span></p></div>
+        <div class="vs-lines" style="--n:${G.P.length};--t:0"><div class="vs-flag"><b>${vsQs(q, q[4])}</b></div>${G.P.map(
+          (p, i) => `<div class="vs-ln" style="--x:${G.a[i] / N};--c:${VS_AC[p.av]};--i:${i}"><i></i><span>${vsHead(p.av, "normal", "n")}${vsHead(p.av, "win", "w")}${vsHead(p.av, "shock", "s")}</span><p class="${G.a[i] / N > 0.5 ? "l" : ""}"><b>${vsQs(q, vsQv(q, G.a[i]))}</b><small>${escH(p.nm)}</small></p></div>`,
+        ).join("")}<u></u></div></div><div class="vs-pan"></div>`,
+        { pay: () => this.pay(G), wheel: () => VG.wheel.go(G, G.lo.map((i) => G.P[i])), next: () => this.next(G), stop: () => this.end(G) },
+        "game",
+      );
+      const box = $(".vs-lines", VX.s);
+      const flag = $(".vs-flag b", VX.s);
+      const stop = (now) => {
+        box.style.setProperty("--t", T1);
+        flag.textContent = vsQs(q, q[7]);
+        box.classList.add("end");
+        box.querySelectorAll(".vs-ln").forEach((e, i) => e.classList.add(G.top.includes(i) ? "yes" : G.lo.includes(i) ? "no" : "so"));
+        VX.s.querySelectorAll(".vs-owl p > span").forEach((e, i) => e.classList.toggle("h", !i));
+        // the numbers step aside for the line, now that this can't tell anybody where it will stop
+        box.querySelectorAll(".vs-ln p").forEach((e, i) => {
+          const x = G.a[i] / N;
+          const W = box.clientWidth;
+          const room = e.offsetWidth + $("span", e.parentNode).offsetWidth / 2 + 12;
+          const c = 34 + x * (W - 68);
+          const left = x < T1 ? c > room : W - c < room;
+          e.classList.toggle("l", left);
+        });
+        if (now) return this.bill(G);
+        VSND.stamp();
+        vsShake(box, 6, 220);
+        vsAnim($(".vs-flag", VX.s), [{ transform: "translateX(-50%) scale(1.35)" }, { transform: "translateX(-50%)" }], { duration: 260 });
+        const r = box.getBoundingClientRect();
+        const o = VX.s.getBoundingClientRect();
+        vsSparks(((r.left - o.left + 34 + T1 * (r.width - 68)) / o.width) * 100, ((r.top - o.top + 22) / o.height) * 100, { n: 26, v: 8 });
+        if (G.exact) vsAfter(120, () => vsSlam("Bullseye!", 1100));
+        else if (G.twin) vsAfter(120, () => vsSlam("Same answer!", 1100));
+        vsAfter(G.exact || G.twin ? 1250 : 650, () => {
+          (G.lo.some((i) => G.P[i].me) && G.lo.length === 1 ? VSND.lose : VSND.win).call(VSND);
+          if (G.exact) vsParty();
+          this.bill(G);
+        });
+      };
+      if (quick || REDUCED) return stop(true);
+      vsPan('<h2 class="vs-drum">And the answer is…</h2>');
+      const ms = 1500 + T1 * 1500;
+      vsAfter(900, () => {
+        const t0 = performance.now();
+        let was = 0;
+        const step = (now) => {
+          if (!VX.el || !box.isConnected) return;
+          const k = Math.min(1, Math.max(0, (now - t0) / ms));
+          const x = T1 * (1 - (1 - k) ** 2.6);
+          const i = Math.round(x * N);
+          box.style.setProperty("--t", x);
+          if (i !== was) {
+            was = i;
+            VSND.tick(i % 2);
+            flag.textContent = vsQs(q, vsQv(q, i));
+          }
+          if (k < 1) requestAnimationFrame(step);
+          else stop();
+        };
+        requestAnimationFrame(step);
+      });
+    },
+    bill(G) {
+      const lo = G.lo.map((i) => G.P[i]);
+      const top = G.top.map((i) => G.P[i]);
+      const two = `<div class="vs-2">${vsBtn("next", "Next question", "txt")}${vsBtn("stop", "Stop here", "txt")}</div>`;
+      const x2 = G.m === 2 ? "doubled" : `×${G.m}`;
+      const dbl = G.twin ? ` <b>Two identical answers: the next penalty is ${x2}.</b>` : "";
+      if (!lo.length) {
+        return vsPan(
+          `<p class="vs-lab">${G.exact ? "All of you, exactly right" : "The same answer"}</p><h2>Great minds<br>think alike</h2><p class="vs-note">Nobody pays now. <b>The next penalty is ${x2}.</b></p>${vsBtn("next", "Next question", "big")}${vsBtn("stop", "Stop here", "txt")}`,
+        );
+      }
+      if (!G.party) {
+        vsDone(G, lo, G.pen);
+        vsKeep(G); // written down once, also when the game is closed and opened again
+      }
+      const who = escH(vsAnd(lo.map(vsNm)));
+      const one = lo.length === 1;
+      const all = lo.length === G.P.length;
+      const me = one && lo[0].me;
+      const t = G.exact
+        ? `${escH(vsAnd(top.map(vsNm)))} nailed it. ${me ? "You pay" : one ? `${who} pays` : "Everyone else pays"}`
+        : all
+          ? "Equally wrong. Everybody pays"
+          : `${who} ${one && !me ? "is" : "are"} the furthest`;
+      vsPan(
+        `<p class="vs-lab">${t}${G.pm > 1 ? `, <b>×${G.pm}</b>` : ""}</p><h2>${vsPenN(G.pen)}</h2><p class="vs-note">${G.pen.r}${dbl}</p><div class="vs-2">${vsBtn("pay", "Pay up", "")}${vsBtn("wheel", "Spin the wheel", "soft")}</div>${two}`,
+      );
+    },
+    pay(G) {
+      vsPay(G, G.lo.map((i) => G.P[i]), G.pen, () => this.next(G));
+    },
+    end(G) {
+      G.st = "end";
+      vsDrop();
+      const hi = Math.max(...G.sc);
+      const W = G.P.filter((_, i) => G.sc[i] === hi);
+      const O = G.P.map((p, i) => ({ p, s: G.sc[i], n: G.paid[i] })).sort((a, b) => b.s - a.s || a.n - b.n);
+      const none = !hi;
+      vsReady(W.slice(0, 3).map((p) => `f-${p.av}-win`)).then(() => {
+        vsShow(
+          "quiz",
+          `<div class="vs-stage quiz fin"><div class="vs-bg"></div><div class="vs-tt"><h2>${none ? "Nobody knows it all" : W.length > 1 ? "A tie at the top" : W[0].me ? "You know it all" : `${escH(W[0].nm)} knows it all`}</h2></div><div class="vs-payers n${Math.min(3, W.length)} p-win">${W.slice(0, 3).map((p) => `<span>${vsImg(`f-${p.av}-win`)}</span>`).join("")}</div></div>
+          <div class="vs-pan"><div class="vs-rank${O.length > 3 ? " two" : ""}">${O.map((x) => `<div>${vsHead(x.p.av, x.s === hi && hi ? "win" : "normal")}<span><b>${escH(x.p.nm)}</b><small>${x.n ? `Paid ${x.n === 1 ? "once" : vsTimes(x.n).slice(2)}` : "Never paid"}</small></span><strong>${x.s}</strong></div>`).join("")}</div>${vsBtn("again", "Play again", "big")}${vsBtn("x", G.party ? "Back to the party" : "Back to the workout", "txt")}</div>`,
+          {
+            again: () => {
+              const H = { ...G, at: Date.now() };
+              this.start(H);
+              this.go(H, G.party);
+            },
+          },
+          "game",
+        );
+        if (hi) {
+          VSND.win();
+          vsParty();
+        }
+      });
+    },
+  };
+
+  /* ================= Versus alone: four ways to push yourself ================= */
+  // your last session of this exercise, or your own claim when there is none
+  function vsPast(G) {
+    const L = { id: G.ex.id, k: G.k, ex: EXBY[G.ex.id] };
+    const h = lastBefore(L.id, wkDay());
+    const said = ((vsDoc().pp.me || {}).said || {})[L.id];
+    if (h && h.sets.some((q) => q.r)) return { d: h.date, sets: h.sets.filter((q) => q.r).map((q) => ({ w: q.w || 0, r: q.r })) };
+    const x = said || { w: G.P[0].cw, r: G.P[0].par };
+    return { d: null, sets: [0, 1, 2].map(() => ({ w: x.w, r: x.r })) };
+  }
+  const vsSet = (G, q) => (G.ex.bw ? `${q.w ? `+${kg(q.w)} kg, ` : ""}${vsPl(q.r, "rep")}` : `${kg(q.w)} kg × ${q.r}`);
+  const vsVol = (G, w, r) => Math.round(G.ex.bw ? r * (10 + (w || 0)) : w * r);
+  // weight and reps side by side, starting from what you did last time
+  const vsTwo = (G) => `<div class="vs-duo${G.ex.bw && !G.w ? " bw" : ""}">${G.ex.bw ? "" : vsStep("w", kg(G.w), "kg", "mid")}${vsStep("r", G.r, "clean reps", G.ex.bw ? "huge" : "mid")}</div>`;
+  const vsDots = (G) => `<span class="vs-dots" aria-label="Set ${Math.min(G.i + 1, G.n)} of ${G.n}">${Array.from({ length: G.n }, (_, i) => `<i class="${i < G.i ? "ok" : i === G.i ? "now" : ""}"></i>`).join("")}</span>`;
+  const vsStepOf = (G) => CZ_step(EXBY[G.ex.id] || {});
+  // the rest between two sets, inside the panel. over(sec) is called every second after zero
+  function vsRestPan(G, line, over) {
+    const R = 52;
+    const C = 2 * Math.PI * R;
+    vsPan(
+      `<div class="vs-rest"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="${R}"/><circle class="v" cx="60" cy="60" r="${R}" stroke-dasharray="${C.toFixed(1)}"/></svg><b></b></div><p class="vs-note big">${line}</p>${vsBtn("ready", "I’m ready", "big")}`,
+    );
+    let was = null;
+    const up = () => {
+      const left = G.rest - Date.now();
+      const s = Math.ceil(left / 1000);
+      if (s === was) return;
+      was = s;
+      const b = $(".vs-rest b", VX.s);
+      if (!b) return;
+      const n = Math.abs(Math.min(0, s));
+      b.textContent = s > 0 ? `${Math.floor(s / 60)}:${pad(s % 60)}` : `+${Math.floor(n / 60)}:${pad(n % 60)}`;
+      $(".vs-rest", VX.s).classList.toggle("over", s <= 0);
+      $(".vs-rest .v", VX.s).style.strokeDashoffset = (C * (1 - Math.max(0, left) / (G.restN * 1000))).toFixed(1);
+      if (!s && !T) SND.timer(); // with the app's own timer running, that one rings
+      if (s <= 0 && over) over(n);
+    };
+    up();
+    vsEvery(250, up);
+  }
+  const vsRep = (G) => {
+    const q = G.past[Math.min(G.i, G.past.length - 1)];
+    G.w = q.w;
+    G.r = q.r;
+  };
+
+  /* ---------- Boss fight: every kilo you lift is a point of damage ---------- */
+  const VS_BOSS = {
+    couch: {
+      n: "The Couch",
+      f: 0.95,
+      s: "For any day",
+      say: ["Sit down. Five minutes. What could happen?", "There’s a new season out.", "I have your favourite blanket.", "Nobody will know."],
+      rage: ["That was my good cushion!", "Do you know how hard it is to be this soft?", "Fine. You’re not getting the remote."],
+      won: "You owe it 12 squat jumps before you sit on it.",
+      lost: "Tonight you sit down as a legend.",
+    },
+    clock: {
+      n: "The Snooze",
+      f: 1.02,
+      s: "For a good day",
+      say: ["Just nine more minutes.", "Tomorrow is also a day.", "You look tired. Are you tired? You look tired.", "Beds are free, you know."],
+      rage: ["I’m setting an alarm for 4:12.", "Not the bells!", "I’ll ring on Sunday. I swear I will."],
+      won: "It snoozed you. That’s 12 squat jumps to wake up.",
+      lost: "Up before the alarm. It may never recover.",
+    },
+    donut: {
+      n: "The Donut",
+      f: 1.08,
+      s: "For a great day",
+      say: ["I’m basically bread.", "One bite is a warm-up.", "Glazed people are happy people.", "I have sprinkles. What do you have?"],
+      rage: ["My icing!", "You’ll be hungry in an hour. I’ll wait.", "I had a hole there already!"],
+      won: "The donut wins. 12 squat jumps, and you still can’t eat it.",
+      lost: "You beat 300 calories with your bare hands.",
+    },
+  };
+  VG.boss = {
+    start(G) {
+      const p = vsPast(G);
+      const per = p.sets.reduce((a, q) => a + vsVol(G, q.w, q.r), 0) / p.sets.length;
+      G.past = p.sets;
+      G.pd = p.d;
+      G.base = per * G.n;
+      G.st = "pick";
+      G.i = 0;
+    },
+    hp: (G, b) => Math.max(10, Math.round((G.base * VS_BOSS[b].f) / 10) * 10),
+    pics: (G) => ["bg-arena", ...Object.keys(VS_BOSS).flatMap((b) => ["smug", "angry", "shock", "dizzy"].map((m) => `boss-${b}-${m}`)), ...["guard", "punch", "hit", "win", "ko", "jump"].map((k) => `f-${G.P[0].av}-${k}`)],
+    draw(G) {
+      vsKeep(G);
+      if (G.st === "pick") return this.pick(G);
+      const act = { ...vsSteps(G, vsStepOf(G)), hit: () => this.hit(G), ready: () => this.go(G), fin: () => this.last(G), give: () => this.lose(G) };
+      vsShow("boss", vsArena(G, "boss"), act, "game");
+      this.bar(G);
+      if (G.st === "rest") return this.rest(G);
+      if (G.st === "won") return this.win(G);
+      if (G.st === "lost") return this.lose(G);
+      this.pan(G);
+      if (!G.i && G.st === "lift") {
+        vsSlam("FIGHT!", 900);
+        VSND.bell();
+        vsAfter(700, () => vsSay("r", VS_BOSS[G.b].say[0]));
+      }
+    },
+    pick(G) {
+      const u = G.ex.bw ? "points" : "kg";
+      vsShow(
+        "boss",
+        `<h2 class="vs-q">Who gets it<br>today?</h2><div class="vs-bosses">${Object.entries(VS_BOSS)
+          .map(([k, b]) => `<button data-v="b" data-a="${k}"><span>${vsImg(`boss-${k}-smug`)}</span><span><b>${b.n}</b><small>${b.s}</small><strong>${this.hp(G, k)} life</strong></span></button>`)
+          .join("")}</div><p class="vs-note">Every ${G.ex.bw ? "rep is 10" : "kilo you lift is one"} point of damage. ${G.pd ? `Last time you did ${Math.round(G.base)} ${u} in ${vsPl(G.n, "set")}.` : `${G.n} sets to empty its life.`}</p>`,
+        {
+          b: (k) => {
+            G.b = k;
+            G.max = G.hp = this.hp(G, k);
+            G.P[1] = { id: "boss", nm: VS_BOSS[k].n, boss: k };
+            G.life = [100, 100];
+            G.st = "lift";
+            vsRep(G);
+            this.draw(G);
+          },
+        },
+        "ask",
+      );
+    },
+    bar(G) {
+      G.life[1] = Math.max(0, (G.hp / G.max) * 100);
+      vsLifeUp(G);
+      const e = $(".vs-lf.r b", VX.s);
+      e.innerHTML = `${escH(G.P[1].nm)}<em>${Math.max(0, G.hp)}</em>`;
+    },
+    pan(G) {
+      const fin = G.st === "fin";
+      const need = Math.max(0, G.hp);
+      const q = G.past[Math.min(G.i, G.past.length - 1)];
+      vsPan(
+        `<div class="vs-who"><b style="--ac:${VS_AC[G.P[0].av]}">${fin ? "Finishing move" : `Set ${G.i + 1} of ${G.n}`}</b><span>${fin ? `${need} to go` : `Last time ${vsSet(G, q)}`}</span></div>${vsTwo(G)}${vsBtn("hit", "HIT!", "big tall")}`,
+      );
+    },
+    hit(G) {
+      if (G.busy) return;
+      if (!G.r) return vsSay("r", "I didn’t feel a thing. Did you start?");
+      G.busy = 1;
+      const q = G.past[Math.min(G.i, G.past.length - 1)];
+      const ex = EXBY[G.ex.id];
+      const crit = G.st !== "fin" && score(ex, G.w, G.r) > score(ex, q.w, q.r) + 0.01;
+      const dmg = Math.round(vsVol(G, G.w, G.r) * (crit ? 1.15 : 1));
+      const lg = vsLog(G, G.w, G.r);
+      vsHush();
+      G.hp -= dmg;
+      G.i++;
+      const dead = G.hp <= 0;
+      const end = G.i >= G.n;
+      const was = G.st;
+      G.st = dead ? "won" : was === "fin" || (end && G.hp > G.max * 0.2) ? "lost" : end ? "last" : "rest";
+      if (G.st === "rest") {
+        vsRestOn(G, lg);
+        vsRep(G);
+      }
+      vsKeep({ ...G, busy: 0, st: G.st === "last" ? "fin" : G.st });
+      const ms = vsHit("l", `−${dmg}`, { big: crit || dead });
+      if (crit) vsAfter(320, () => vsSlam("CRITICAL!", 800, "gold"));
+      vsAfter(310, () => this.bar(G));
+      vsRec(lg);
+      vsAfter(ms + (lg && lg.pr ? 1100 : 0), () => {
+        G.busy = 0;
+        if (G.st === "won") return this.win(G);
+        if (G.st === "lost") return this.lose(G);
+        vsPose("l", "guard");
+        vsPose("r", G.hp < G.max * 0.5 ? "punch" : "guard");
+        const B = VS_BOSS[G.b];
+        vsSay("r", G.hp < G.max * 0.5 ? B.rage[G.i % B.rage.length] : B.say[G.i % B.say.length]);
+        if (G.st === "last") return this.offer(G);
+        this.rest(G);
+      });
+    },
+    rest(G) {
+      const B = VS_BOSS[G.b];
+      vsRestPan(G, `${Math.max(0, G.hp)} life left. ${vsPick(["Breathe.", "Drink something.", "Shake those arms.", "Look dangerous."], G.i)}`, (s) => {
+        // it gets comfortable again if you take much longer than the rest you need
+        if (s >= 60 && !G.nap) {
+          G.nap = 1;
+          G.hp = Math.min(G.max, G.hp + Math.round((G.max * 0.03) / 5) * 5);
+          vsKeep(G);
+          this.bar(G);
+          vsSay("r", `Oh, a long break. ${B.n} feels better already.`);
+        }
+      });
+    },
+    go(G) {
+      vsRestOff(G);
+      G.nap = 0;
+      G.st = "lift";
+      vsHush();
+      vsKeep(G);
+      vsStopAll();
+      vsPose("r", G.hp < G.max * 0.5 ? "punch" : "guard");
+      vsSlam(G.i === G.n - 1 ? "LAST SET" : `SET ${G.i + 1}`, 800);
+      VSND.bell();
+      this.pan(G);
+    },
+    // almost dead after the last set: one lighter set to finish it
+    offer(G) {
+      const st = vsStepOf(G);
+      G.st = "fin";
+      G.w = G.ex.bw ? 0 : Math.max(st, Math.round((G.past[0].w * 0.7) / st) * st);
+      const need = G.ex.bw ? Math.ceil(G.hp / 10) : Math.ceil(G.hp / G.w);
+      G.r = need;
+      vsKeep(G);
+      vsPan(
+        `<h2>It’s on one leg</h2><p class="vs-note big">Finishing move: ${G.ex.bw ? "" : `${kg(G.w)} kg, `}${vsPl(need, "rep")}. Rest a minute first, then end it.</p>${vsBtn("fin", "End it", "big tall")}${vsBtn("give", "Let it live", "txt")}`,
+      );
+    },
+    last(G) {
+      vsHush();
+      this.pan(G);
+    },
+    win(G) {
+      const B = VS_BOSS[G.b];
+      vsRestOff(G);
+      vsFall("r");
+      vsPose("l", "win");
+      $('[data-f="l"]', VX.s).classList.add("in2");
+      vsAfter(420, () => {
+        vsSlam("K.O.", 1500, "ko");
+        VSND.stamp();
+        vsParty();
+      });
+      vsDone(G, null, null, (b) => {
+        b.boss = { ...(b.boss || {}) };
+        b.boss[G.b] = (b.boss[G.b] || 0) + 1;
+      });
+      vsDrop();
+      const nx = { couch: "clock", clock: "donut" }[G.b];
+      vsAfter(1500, () => {
+        VSND.win();
+        vsPan(`<p class="vs-lab">${B.n} is down</p><h2>${vsPick(["Flat as a pancake", G.b === "couch" ? "Not today, furniture" : "Not today", "Clean knockout"], G.at)}</h2><p class="vs-note big">${B.lost}${nx ? ` ${VS_BOSS[nx].n} just got nervous.` : ""}</p>${vsBtn("x", "Back to the workout", "big")}`);
+      });
+    },
+    lose(G) {
+      const B = VS_BOSS[G.b];
+      vsRestOff(G);
+      vsHush();
+      G.busy = 1;
+      const left = Math.max(0, G.hp);
+      const ms = vsHit("r", "OOF", { big: true });
+      vsAfter(ms - 200, () => {
+        vsFall("l");
+        VSND.lose();
+        const pen = { k: vsSwap(G.ty, "jump"), x: 12, r: G.b === "donut" ? "Without looking at the kitchen." : "It’s watching." };
+        VX.act.pay = () => vsPay(G, [G.P[0]], pen, () => vsStart("boss"));
+        VX.act.again = () => vsStart("boss");
+        vsDrop();
+        vsAfter(800, () => vsPan(`<p class="vs-lab">${left} life left</p><h2>${B.n} wins</h2><p class="vs-note big">${B.won}</p><div class="vs-2">${vsBtn("pay", "Pay up", "")}${vsBtn("x", "Next time", "soft")}</div>`));
+      });
+    },
+  };
+
+  /* ---------- Your ghost: last session, set for set ---------- */
+  VG.ghost = {
+    start(G) {
+      const p = vsPast(G);
+      G.past = p.sets;
+      G.pd = p.d;
+      if (p.d) G.n = Math.max(1, Math.min(G.n, p.sets.length));
+      G.P[1] = { id: "ghost", nm: p.d ? `You, ${fDM(p.d)}` : "Past you", av: G.P[0].av, ghost: true };
+      Object.assign(G, { st: "lift", i: 0, rd: 1, life: [100, 100], won: 0 });
+      vsRep(G);
+    },
+    pics: (G) => ["bg-arena", ...Object.values(vsPoses(G.P[0])), `h-${G.P[0].av}-normal`, `f-${G.P[0].av}-jump`],
+    draw(G) {
+      vsKeep(G);
+      vsShow("ghost", vsArena(G, "ghost"), { ...vsSteps(G, vsStepOf(G)), hit: () => this.hit(G), ready: () => this.go(G) }, "game");
+      if (G.st === "rest") return this.rest(G);
+      this.pan(G);
+      if (!G.i) {
+        vsSlam(G.n > 1 ? "ROUND 1" : "ONE ROUND", 1000);
+        VSND.bell();
+        vsAfter(800, () => vsSay("r", "Oh look. It’s me, but older."));
+      }
+    },
+    pan(G) {
+      vsPan(`<div class="vs-who"><b style="--ac:#7FE3FF">The ghost did</b><span>${vsSet(G, G.past[G.i])}</span></div>${vsTwo(G)}${vsBtn("hit", "HIT!", "big tall")}`);
+    },
+    hit(G) {
+      if (G.busy) return;
+      if (!G.r) return vsSay("r", "I don’t remember being this lazy.");
+      G.busy = 1;
+      const q = G.past[G.i];
+      const ex = EXBY[G.ex.id];
+      const a = score(ex, G.w, G.r);
+      const b = score(ex, q.w, q.r);
+      const d = b ? a / b - 1 : 1;
+      const lg = vsLog(G, G.w, G.r);
+      const full = 100 / G.n;
+      vsHush();
+      G.i++;
+      G.rd = G.i + 1;
+      const end = G.i >= G.n;
+      const tie = Math.abs(d) < 0.002;
+      if (d > 0 && !tie) G.won++;
+      if (d < 0 && !tie) G.won--;
+      const k = Math.min(1.5, 0.8 + Math.abs(d) * 9);
+      if (tie || d > 0) G.life[1] = Math.max(0, G.life[1] - Math.round(full * (tie ? 0.7 : k)));
+      if (tie || d < 0) G.life[0] = Math.max(0, G.life[0] - Math.round(full * (tie ? 0.7 : k)));
+      G.st = end ? "end" : "rest";
+      if (!end) {
+        vsRestOn(G, lg);
+        vsRep(G);
+      }
+      if (end) vsDrop();
+      else vsKeep({ ...G, busy: 0 });
+      let ms = vsHit(d >= 0 || tie ? "l" : "r", tie ? "EVEN" : d > 0 ? (d > 0.05 ? "OUCH" : "BAM") : "OOPS", { big: Math.abs(d) > 0.05 });
+      if (tie)
+        vsAfter(1000, () => {
+          vsPose("l", "guard");
+          vsPose("r", "guard");
+          vsHit("r", "EVEN");
+        });
+      if (tie) ms += 1000;
+      vsAfter(310, () => vsLifeUp(G));
+      vsRec(lg);
+      vsAfter(ms + (lg && lg.pr ? 1100 : 0), () => {
+        G.busy = 0;
+        vsPose("l", "guard");
+        vsPose("r", "guard");
+        if (end) return this.end(G);
+        vsSay("r", tie ? "Same as me? You trained for this?" : d > 0 ? vsPick(["Hey! That’s my face!", "I was tired that day.", "You’ve been eating well."], G.i) : vsPick(["Still got it.", "I miss being you.", "Younger and stronger. Classic."], G.i));
+        this.rest(G);
+      });
+    },
+    rest(G) {
+      const q = G.past[G.i];
+      vsRestPan(G, `Next, the ghost did <b>${vsSet(G, q)}</b>. One more rep and it cries.`);
+    },
+    go(G) {
+      vsRestOff(G);
+      vsStopAll();
+      vsHush();
+      G.st = "lift";
+      vsKeep(G);
+      $(".vs-top em", VX.s).textContent = `R${G.rd}`;
+      vsSlam(G.i === G.n - 1 ? "LAST ROUND" : `ROUND ${G.rd}`, 850);
+      VSND.bell();
+      this.pan(G);
+    },
+    end(G) {
+      const w = G.won;
+      vsDrop();
+      if (w >= 0) {
+        // a tie: it stays up, and it isn't happy about it
+        if (w) vsFall("r");
+        else vsPose("r", "hit");
+        vsPose("l", "win");
+        vsAfter(450, () => {
+          vsSlam(w ? "K.O." : "SURVIVED", 1400, "ko");
+          vsParty();
+        });
+        if (w) vsDone(G, null, null, (b) => (b.ghost = (b.ghost || 0) + 1));
+        vsAfter(1500, () => {
+          VSND.win();
+          vsPan(`<p class="vs-lab">${escH(G.ex.n)}</p><h2>${w ? "Past you is history" : "Dead heat with a ghost"}</h2><p class="vs-note big">${w ? "It would be proud, if it had a face to be proud with." : "You matched it set for set. It wants a rematch next week."}</p>${vsBtn("x", "Back to the workout", "big")}`);
+        });
+      } else {
+        const pen = { k: vsSwap(G.ty, "jump"), x: 10, r: "Past you counts. Out loud. From the past." };
+        vsFall("l");
+        VX.act.pay = () => vsPay(G, [G.P[0]], pen, () => vsStart("ghost"));
+        vsAfter(1000, () => {
+          VSND.lose();
+          vsPan(`<p class="vs-lab">${escH(G.ex.n)}</p><h2>The ghost wins</h2><p class="vs-note big">Beaten by somebody who doesn’t exist any more. 10 ${VS_PEN[pen.k].n(2).slice(2)}.</p><div class="vs-2">${vsBtn("pay", "Pay up", "")}${vsBtn("x", "Next time", "soft")}</div>`);
+        });
+      }
+    },
+  };
+
+  /* ---------- Run!: the T-rex waits while you rest, but not one second longer ---------- */
+  VG.dino = {
+    start(G) {
+      const p = vsPast(G);
+      G.past = p.sets;
+      Object.assign(G, { st: "lift", i: 0, m: 20, x: 0 });
+      vsRep(G);
+    },
+    pics: (G) => ["bg-jungle", "a-trex", ...["run", "guard", "win", "ko", "jump"].map((k) => `f-${G.P[0].av}-${k}`)],
+    draw(G) {
+      vsKeep(G);
+      const a = G.P[0].av;
+      vsShow(
+        "dino",
+        `<div class="vs-stage dino"><div class="vs-sky2"></div><div class="vs-bg"></div><div class="vs-lead"><b></b><small>metres ahead</small></div>${vsDots(G)}<div class="vs-rex"><i></i><span>${vsImg("a-trex")}</span></div><div class="vs-run"><i></i><span>${vsImg(`f-${a}-run`, "run")}${vsImg(`f-${a}-guard`, "idle on")}</span></div></div><div class="vs-pan"></div>`,
+        { ...vsSteps(G, vsStepOf(G)), go: () => this.run(G), ready: () => this.go(G) },
+        "game",
+      );
+      this.put(G);
+      if (G.st === "rest") return this.rest(G);
+      this.pan(G);
+      if (!G.i) vsAfter(500, () => vsSay("l", "I had a light breakfast."));
+    },
+    // the closer it is, the closer it is
+    put(G) {
+      const s = $(".vs-stage", VX.s);
+      s.style.setProperty("--gap", Math.max(0, Math.min(1, G.m / 50)).toFixed(3));
+      s.style.setProperty("--pan", Math.min(1, G.x).toFixed(3));
+      $(".vs-lead b", VX.s).textContent = Math.max(0, Math.round(G.m));
+      $(".vs-lead", VX.s).classList.toggle("low", G.m < 12);
+      const d = $(".vs-dots", VX.s);
+      if (d) d.outerHTML = vsDots(G);
+    },
+    pan(G) {
+      vsPan(`<div class="vs-who"><b style="--ac:#FFD23D">Set ${G.i + 1} of ${G.n}</b><span>Last time ${vsSet(G, G.past[Math.min(G.i, G.past.length - 1)])}</span></div>${vsTwo(G)}${vsBtn("go", "RUN!", "big tall")}`);
+    },
+    run(G) {
+      if (G.busy) return;
+      if (!G.r) return vsSay("l", "Take your time. I like my food relaxed.");
+      G.busy = 1;
+      const q = G.past[Math.min(G.i, G.past.length - 1)];
+      const ex = EXBY[G.ex.id];
+      const k = score(ex, G.w, G.r) / (score(ex, q.w, q.r) || 1);
+      const lg = vsLog(G, G.w, G.r);
+      const gain = Math.max(4, Math.round(G.r * 1.6 * Math.min(1.5, k ** 3)));
+      vsHush();
+      G.m += gain;
+      G.i++;
+      G.x = G.i / G.n;
+      const end = G.i >= G.n;
+      G.st = end ? "end" : "rest";
+      if (!end) {
+        vsRestOn(G, lg);
+        vsRep(G);
+        vsKeep({ ...G, busy: 0 });
+      } else vsDrop();
+      const s = $(".vs-stage", VX.s);
+      s.classList.add("go");
+      VSND.whoosh();
+      for (let j = 0; j < 9; j++)
+        vsAfter(j * 160, () => {
+          VSND.n(170 + (j % 2) * 50, 0, 0.06, "sine", 0.3, 80);
+          vsSparks(56, 62, { n: 3, k: "smoke", cols: ["#E8C49A"], v: 3, g: -0.02, s: 11, life: 26, dir: 3.1, spread: 0.8 });
+          if (j % 3 === 2) VSND.thump();
+        });
+      const w = document.createElement("p");
+      w.className = "vs-plus";
+      w.textContent = `+${gain} m`;
+      s.appendChild(w);
+      setTimeout(() => w.remove(), 1500);
+      vsAfter(60, () => this.put(G));
+      vsRec(lg);
+      vsAfter(1700, () => {
+        G.busy = 0;
+        s.classList.remove("go");
+        if (end) return this.win(G);
+        this.rest(G);
+      });
+    },
+    rest(G) {
+      vsSay("l", vsPick(["Shoelaces. One second.", "I’ll wait. I have manners.", "Tiny arms, tiny cramps. Break?", "Chewing gum? No? More for me."], G.i));
+      const f = G.lost || 0;
+      G.lost = f;
+      let was = f;
+      const line = `It rests as long as you should. After that, <b>2 metres a second</b>.`;
+      vsRestPan(G, line, (s) => {
+        if (s <= was) return;
+        G.m -= (s - was) * 2;
+        was = G.lost = s;
+        if (s === 1 || s % 6 === 0) vsSay("l", vsPick(["COMING!", "I can smell protein.", "Tick tock, snack.", "RAAAWR. Sorry. Habit."], s));
+        $(".vs-stage", VX.s).classList.add("hunt");
+        this.put(G);
+        vsKeep(G);
+        if (s % 2) {
+          VSND.thump();
+          vsShake($(".vs-stage", VX.s), 5, 220);
+        }
+        if (G.m <= 0) this.eaten(G);
+      });
+    },
+    go(G) {
+      vsRestOff(G);
+      vsStopAll();
+      vsHush();
+      G.lost = 0;
+      G.st = "lift";
+      vsKeep(G);
+      $(".vs-stage", VX.s).classList.remove("hunt");
+      vsSay("l", "I’ll look away while you lift. Manners.");
+      this.pan(G);
+    },
+    win(G) {
+      const m = Math.round(G.m);
+      const best = vsDoc().best.dino || 0;
+      vsRestOff(G);
+      vsDrop();
+      vsDone(G, null, null, (b) => (b.dino = Math.max(b.dino || 0, m)));
+      const i = $(".vs-run .idle", VX.s);
+      i.src = vsPic(`f-${G.P[0].av}-win`);
+      vsSay("l", "Fine. I’ll have a salad.");
+      vsSlam("ESCAPED", 1400, "gold");
+      vsParty();
+      VSND.win();
+      vsAfter(1100, () => vsPan(`<p class="vs-lab">${m} metres ahead${m > best && best ? ", your best" : ""}</p><h2>Not on the menu</h2><p class="vs-note big">All your sets, no lazy rest. The T-rex is updating its CV.</p>${vsBtn("x", "Back to the workout", "big")}`));
+    },
+    eaten(G) {
+      vsStopAll();
+      vsRestOff(G);
+      vsDrop();
+      vsHush();
+      VSND.boom();
+      vsFlash("#7A1020", 500);
+      vsShake($(".vs-stage", VX.s), 18, 600);
+      $(".vs-stage", VX.s).classList.add("eaten");
+      vsSlam("CHOMP", 1400, "red");
+      const pen = { k: vsSwap(G.ty, "jump"), x: 10, r: "To prove you’re still alive in there." };
+      VX.act.pay = () => vsPay(G, [G.P[0]], pen, () => vsStart("dino"));
+      VX.act.back = () => {
+        G.m = 15;
+        G.lost = 0;
+        G.st = "lift";
+        this.draw(G);
+      };
+      vsAfter(1200, () => vsPan(`<p class="vs-lab">You were lunch</p><h2>${vsPenN(pen)}</h2><p class="vs-note big">It says you were a bit dry. Rest is good, scrolling is not.</p><div class="vs-2">${vsBtn("pay", "Pay up", "")}${vsBtn("back", "Climb out", "soft")}</div>`));
+    },
+  };
+
+  /* ---------- The deal: the devil bets on one more rep ---------- */
+  const VS_DEAL = [
+    { k: "soft", n: "Lukewarm", d: 0, c: 20, s: ["Your usual. How brave.", "I’ve had spicier water."] },
+    { k: "hot", n: "Spicy", d: 1, c: 50, s: ["One more than last time. Interesting.", "Now we’re talking."] },
+    { k: "hell", n: "Insane", d: 2, c: 120, s: ["Two more? I like you.", "I’ll warm up a chair for you."] },
+  ];
+  VG.devil = {
+    start(G) {
+      G.past = vsPast(G).sets;
+      G.P[1] = { id: "dev", nm: "The devil", av: "dev" };
+      Object.assign(G, { st: "deal", i: 0, pot: 0, row: 0, debt: 0 });
+      vsRep(G);
+    },
+    pics: (G) => ["bg-hell", "f-dev-offer", "f-dev-win", "f-dev-ko", `f-${G.P[0].av}-jump`],
+    draw(G) {
+      vsKeep(G);
+      vsShow(
+        "devil",
+        `<div class="vs-stage devil"><div class="vs-bg"></div><div class="vs-pot"><small>He owes you</small><b></b></div>${vsDots(G)}<div class="vs-dev" data-f="d"><i></i><span>${["offer", "win", "ko"].map((k) => `<img src="${vsPic(`f-dev-${k}`)}" alt="" data-p="${k}"${k === "offer" ? ' class="on"' : ""}>`).join("")}</span></div></div><div class="vs-pan"></div>`,
+        { ...vsSteps(G, vsStepOf(G)), sign: (a) => this.sign(G, +a), ok: () => this.done(G), ready: () => this.go(G), out: () => this.out(G) },
+        "game",
+      );
+      this.pot(G);
+      if (G.st === "rest") return this.rest(G);
+      if (G.st === "lift") return this.lift(G);
+      this.deal(G);
+    },
+    pose: (k) => VX.s.querySelectorAll(".vs-dev img").forEach((i) => i.classList.toggle("on", i.dataset.p === k)),
+    pot(G) {
+      const b = $(".vs-pot b", VX.s);
+      b.textContent = `${G.pot} coins`;
+      vsAnim(b, [{ transform: "scale(1.2)" }, { transform: "none" }], { duration: 240 });
+      const d = $(".vs-dots", VX.s);
+      if (d) d.outerHTML = vsDots(G);
+    },
+    win: (G, x) => Math.round(x.c * (1 + G.row * 0.5)),
+    deal(G) {
+      const q = G.past[Math.min(G.i, G.past.length - 1)];
+      this.pose("offer");
+      vsSay("d", G.i ? vsPick(["Again? You have a problem.", "Let’s make it interesting.", "My lawyer loves you."], G.i) : "Welcome. Coffee? Contract?");
+      vsPan(
+        `<p class="vs-lab c">Set ${G.i + 1} of ${G.n}. Sign one</p><div class="vs-deals">${VS_DEAL.map((x, i) => `<button class="d-${x.k}" data-v="sign" data-a="${i}"><span><b>${x.n}</b><small>${vsSet(G, { w: q.w, r: q.r + x.d })}</small></span><strong>+${this.win(G, x)}</strong></button>`).join("")}</div>${G.pot && G.i ? vsBtn("out", `Walk away with ${G.pot} coins`, "txt") : `<p class="vs-note">Fail, and he takes half and adds squat jumps.</p>`}`,
+      );
+    },
+    sign(G, i) {
+      const q = G.past[Math.min(G.i, G.past.length - 1)];
+      G.x = i;
+      G.w = q.w;
+      G.goal = { w: q.w, r: q.r + VS_DEAL[i].d };
+      G.r = G.goal.r;
+      G.st = "lift";
+      vsKeep(G);
+      VSND.stamp();
+      vsSay("d", vsPick(VS_DEAL[i].s, G.i));
+      this.lift(G);
+    },
+    lift(G) {
+      vsPan(`<div class="vs-who"><b style="--ac:#FFC53D">The deal</b><span>${vsSet(G, G.goal)}</span></div>${vsTwo(G)}${vsBtn("ok", "That’s my set", "big tall")}`);
+    },
+    done(G) {
+      if (G.busy) return;
+      if (!G.r) return vsSay("d", "The contract says reps. Plural.");
+      G.busy = 1;
+      const x = VS_DEAL[G.x];
+      const ex = EXBY[G.ex.id];
+      const ok = score(ex, G.w, G.r) >= score(ex, G.goal.w, G.goal.r) - 0.01;
+      const lg = vsLog(G, G.w, G.r);
+      if (ok) {
+        G.pot += this.win(G, x);
+        G.row++;
+        this.pose("ko");
+        VSND.coin();
+        vsAfter(140, () => VSND.coin());
+        vsSparks(50, 16, { n: 34, k: "dot", cols: ["#FFC933", "#FFE9A0", "#E8A51B"], v: 8, s: 14, life: 60 });
+        vsSay("d", vsPick(["That wasn’t in the brochure.", "Impossible. Who trained you?", "I need to sit down."], G.i));
+      } else {
+        G.pot = Math.floor(G.pot / 2);
+        G.debt += 5 + x.d * 5;
+        G.row = 0;
+        this.pose("win");
+        VSND.lose();
+        vsShake($(".vs-stage", VX.s), 10);
+        vsSay("d", `HA! That’s ${5 + x.d * 5} ${VS_PEN[vsSwap(G.ty, "jump")].n(2).slice(2)} for me.`);
+      }
+      G.i++;
+      this.pot(G);
+      const end = G.i >= G.n;
+      G.st = end ? "end" : "rest";
+      if (!end) {
+        vsRestOn(G, lg);
+        vsKeep({ ...G, busy: 0 });
+      } else vsDrop();
+      vsRec(lg);
+      vsAfter(1500, () => {
+        G.busy = 0;
+        if (end) return this.end(G);
+        this.rest(G);
+      });
+    },
+    rest(G) {
+      vsRestPan(G, G.row ? `${vsPl(G.row, "deal")} in a row: the next one pays <b>${Math.round(G.row * 50)}% more</b>.` : "He’s already writing the next one.");
+    },
+    go(G) {
+      vsRestOff(G);
+      vsStopAll();
+      G.st = "deal";
+      vsKeep(G);
+      this.deal(G);
+    },
+    out(G) {
+      this.end(G, true);
+    },
+    end(G, early) {
+      const best = vsDoc().best.devil || 0;
+      vsRestOff(G);
+      vsDrop();
+      vsDone(G, null, null, (b) => (b.devil = Math.max(b.devil || 0, G.pot)));
+      const pen = { k: vsSwap(G.ty, "jump"), x: G.debt, r: "Read the small print next time." };
+      VX.act.pay = () => vsPay(G, [G.P[0]], pen, () => vsStart("devil"));
+      if (G.debt) {
+        this.pose("win");
+        return vsPan(`<p class="vs-lab">${G.pot} coins, but a contract is a contract</p><h2>${vsPenN(pen)}</h2><p class="vs-note big">He pays in compliments, you pay in sweat.</p><div class="vs-2">${vsBtn("pay", "Pay up", "")}${vsBtn("x", "Flee", "soft")}</div>`);
+      }
+      this.pose("ko");
+      VSND.win();
+      vsParty();
+      vsPan(`<p class="vs-lab">${G.pot > best && best ? "Your best deal so far" : early ? "Smart. He hates that" : "Every deal kept"}</p><h2>${G.pot} coins</h2><p class="vs-note big">The devil owes you money. He pays in compliments: nice back.</p>${vsBtn("x", "Back to the workout", "big")}`);
+    },
+  };
+
 
   const TR_IC = {
     dumb: '<path d="M6 8v8M18 8v8M3.5 10v4M20.5 10v4M6 12h12"/>',
@@ -13639,6 +16405,7 @@ service cloud.firestore {
   }
 
   function vToday() {
+    if (vsOn()) return vsPage();
     if (focusOn()) {
       setHeader("Today", fShort(S.sel));
       return vFocus();
@@ -13654,7 +16421,7 @@ service cloud.firestore {
     setHeader(d === t ? "Today" : d < t ? "Looking back" : "Coming up", fShort(d));
     const live = liveNow(d);
     S.liveK = d + "|" + live;
-    let h = strip(d);
+    let h = strip(d) + (d === wkDay() ? vsSwitch(0) : "");
     let c2 = "";
     if (d === t) {
       if (IN_SAFARI) {
@@ -13750,7 +16517,7 @@ service cloud.firestore {
     plus: '<svg class="i" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg>',
   };
 
-  const focusOn = () => !!SET().ui.focus && S.tab === "today" && !S.edit && S.sel === wkDay();
+  const focusOn = () => !!SET().ui.focus && !S.vs && S.tab === "today" && !S.edit && S.sel === wkDay();
 
   // which of the screens to draw
   function fxMode(d) {
@@ -13833,7 +16600,7 @@ service cloud.firestore {
       live && !isDone(d)
         ? `<button class="fx-b" data-act="fxmenu" aria-label="More: undo, swap, skip, finish">${IC_MORE}</button>`
         : "";
-    return `<header class="fx-h">${left}<div class="fx-hb">${fxLevel()}${more}<button class="fx-b on" data-act="focus" aria-pressed="true" aria-label="Turn focus mode off">${FX_IC.focus}</button></div></header>${live ? `<div class="fx-bar"><i style="width:${c.tot ? ((c.ok / c.tot) * 100).toFixed(1) : 0}%"></i></div>` : ""}`;
+    return `<header class="fx-h">${left}<div class="fx-hb">${more ? "" : `<button class="fx-b fx-vs" data-act="vs" data-v="1" aria-label="Versus">VS</button>`}${fxLevel()}${more}<button class="fx-b on" data-act="focus" aria-pressed="true" aria-label="Turn focus mode off">${FX_IC.focus}</button></div></header>${live ? `<div class="fx-bar"><i style="width:${c.tot ? ((c.ok / c.tot) * 100).toFixed(1) : 0}%"></i></div>` : ""}`;
   }
 
   function fxNames(d, cur) {
@@ -14042,7 +16809,7 @@ service cloud.firestore {
     H.toggle("fx", on);
     H.toggle("fx-live", on && ["warm", "set", "rest", "end"].includes(S.fxM));
     const b = $("#fxbtn");
-    if (b) b.hidden = !(S.tab === "today" && S.sel === wkDay());
+    if (b) b.hidden = !(S.tab === "today" && S.sel === wkDay()) || !!S.vs;
     if (!on) return;
     view.querySelectorAll(".fx-num input").forEach(fxPaint);
     // a long list opens on the exercise you're at
@@ -14145,7 +16912,7 @@ service cloud.firestore {
       : "";
     e.classList.remove("full");
     e.style.setProperty("--c", TYPES[wkOf(d).type]);
-    e.innerHTML = `<div class="grab"></div><div class="fx-menu">${ask}${it ? `<h2 class="sec-t">${fxName(it)}</h2>` : ""}<div class="fx-mg">${wu ? B("warm", "Show the warm-up") : ""}${it ? B("demo", "How to do it") + B("swap", "Swap") + B("later", "Do it later") + B("skip", "Skip it") : ""}${any ? B("undo", "Undo last set") : ""}${it ? B("xset", "Add a set") : ""}${B(st === "run" ? "pause" : "go", st === "run" ? "Pause" : "Resume")}${B("fin", "Finish workout")}</div><button class="linkb" data-act="close">Close</button></div>`;
+    e.innerHTML = `<div class="grab"></div><div class="fx-menu">${ask}${it ? `<h2 class="sec-t">${fxName(it)}</h2>` : ""}<div class="fx-mg">${wu ? B("warm", "Show the warm-up") : ""}${it ? B("demo", "How to do it") + B("swap", "Swap") + B("later", "Do it later") + B("skip", "Skip it") : ""}${any ? B("undo", "Undo last set") : ""}${it ? B("xset", "Add a set") : ""}<button class="fx-g" data-act="vs" data-v="1">Versus</button>${B(st === "run" ? "pause" : "go", st === "run" ? "Pause" : "Resume")}${B("fin", "Finish workout")}</div><button class="linkb" data-act="close">Close</button></div>`;
     showSheet();
   }
 
@@ -15977,9 +18744,30 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-26j";
+  const APP_VER = "2026-12-26k";
 
   const NEWS = [
+    {
+      v: "2026-12-26k",
+      d: "26 Dec",
+      items: [
+        [
+          "var(--push)",
+          "Versus",
+          "A new switch at the top of Today. Pick friends (the ones without the app just tell you what they can lift, and you decide how much you believe them), everybody gets a fair weight, and you play: Fight night, Zoo race, The bomb or Prove it! The loser pays with burpees or spins the wheel of regret.",
+        ],
+        [
+          "var(--core)",
+          "Versus, just me",
+          "Four ways to push yourself: beat a boss, fight the ghost of your last session, outrun a T-rex while you rest, or make a deal with the devil. Your sets go straight into today's workout.",
+        ],
+        [
+          "var(--pull)",
+          "Know-it-all",
+          "The quiz inside Versus. Everybody guesses a number with a slider, the furthest one pays. Two identical answers and the next penalty is doubled. It also works at a party: body-weight penalties only, and nothing goes into your streak or your stats.",
+        ],
+      ],
+    },
     {
       v: "2026-12-26h",
       d: "26 Dec",
@@ -21865,6 +24653,31 @@ service cloud.firestore {
     if (a === "pfold") {
       return togglePFold(b);
     }
+    if (a === "vs") {
+      if (b.closest("#sheet")) closeSheet();
+      S.vs = b.dataset.v === "1";
+      render(!focusOn());
+      return scrollTo(0, 0);
+    }
+    if (a === "vssolo") {
+      S.vsSolo = b.dataset.v === "1";
+      const y = scrollY;
+      render(false);
+      return scrollTo(0, y);
+    }
+    if (a === "vsgame") {
+      return vsStart(b.dataset.v);
+    }
+    if (a === "vsp") {
+      return vsClaim(b.dataset.v, vsClose);
+    }
+    if (a === "vsadd") {
+      return vsAdd(vsClose);
+    }
+    if (a === "vscont") {
+      const G = vsOpenGame();
+      return G ? vsPlay(G) : render(false);
+    }
     if (a === "yropen") {
       return openYear(b.dataset.v);
     }
@@ -23881,6 +26694,12 @@ service cloud.firestore {
     if (el.id === "exsel") {
       S.exSel = el.value;
       softRenderAnim();
+    } else if (el.dataset.vsex != null) {
+      S.vsK = el.value;
+      el.blur();
+      const y = scrollY;
+      render(false);
+      scrollTo(0, y);
     } else if (el.dataset.f === "bed" || el.dataset.f === "wake") {
       sleepTime(el);
     } else if (el.id === "calcwake" && el.value) {
