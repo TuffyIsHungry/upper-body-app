@@ -16406,6 +16406,7 @@ service cloud.firestore {
 
   function vToday() {
     if (vsOn()) return vsPage();
+    if (S.sel !== wkDay()) S.vs = false; // another day opens on its workout, and so does today when you come back
     if (focusOn()) {
       setHeader("Today", fShort(S.sel));
       return vFocus();
@@ -18744,9 +18745,20 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-26k";
+  const APP_VER = "2026-12-27a";
 
   const NEWS = [
+    {
+      v: "2026-12-27a",
+      d: "27 Dec",
+      items: [
+        [
+          "var(--push)",
+          "Versus stays on its day",
+          "Swiping left or right no longer changes the day while Versus is open. Pick the day in Workout, then switch.",
+        ],
+      ],
+    },
     {
       v: "2026-12-26k",
       d: "26 Dec",
@@ -26771,6 +26783,7 @@ service cloud.firestore {
         S.edit ||
         !SET().ui.swipe ||
         focusOn() ||
+        vsOn() || // the day is chosen first, then Versus: no way to slide off it by accident
         e.touches.length !== 1 ||
         e.target.closest("input,select,.chart,.nights")
       ) {
