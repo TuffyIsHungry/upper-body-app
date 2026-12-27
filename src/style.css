@@ -19789,39 +19789,123 @@ html.rm .yrx * {
   letter-spacing: -.005em;
   text-wrap: balance;
 }
-.vs-ex {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1fr auto;
+.vs-xh {
+  display: flex;
   align-items: center;
-  padding: 13px 16px;
-  border-radius: 18px;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 -4px 4px;
+}
+.vs-xh h2 {
+  margin: 0;
+  font: 800 28px/1 var(--display);
+}
+.vs-xh button {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  font: 700 16px/1 var(--body);
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.vs-xh button:active {
+  background: color-mix(in srgb, var(--fg) 16%, transparent);
+}
+.vs-xh svg {
+  width: 19px;
+  height: 19px;
+  stroke-width: 2.4;
+}
+.vs-xs {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  margin: 0 -16px;
+  padding: 4px 16px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.vs-xs::-webkit-scrollbar {
+  display: none;
+}
+.vs-pk {
+  all: unset;
+  box-sizing: border-box;
+  flex: none;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 8px;
+  width: clamp(100px, calc((100vw - 72px) / 3), 124px); /* the next one always peeks in: it scrolls */
+  padding: 7px 7px 10px;
+  border-radius: 20px;
   background: var(--surface);
-  border: 1px solid var(--line);
+  box-shadow: inset 0 0 0 1px var(--line);
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
-.vs-ex span {
-  grid-column: 1;
-  font-size: 14px;
-  color: var(--muted);
+.vs-pk:active {
+  transform: scale(.97);
 }
-.vs-ex b {
-  grid-column: 1;
-  font: 700 19px/1.2 var(--body);
+.vs-pk b {
+  align-self: center;
+  font: 700 15px/1.2 var(--body);
+  text-wrap: balance;
 }
-.vs-ex svg {
-  grid-column: 2;
-  grid-row: 1 / 3;
+.vs-pk[aria-pressed="true"] {
+  background: var(--fg);
+  color: var(--bg);
+  box-shadow: none;
 }
-.vs-ex select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
+.vs-xf {
+  --figbg: color-mix(in srgb, var(--fg) 5%, var(--surface));
+  display: block;
+  height: 74px;
+  border-radius: 14px;
+  background: var(--figbg);
+  overflow: hidden;
+}
+.vs-xs.nofig .vs-pk {
+  grid-template-rows: 1fr;
+  width: auto;
+  max-width: 180px;
+  min-height: 56px;
+  padding: 8px 18px;
+}
+.pl-r .vs-xf {
+  flex: none;
+  width: 60px;
+  height: 50px;
+}
+#vsx-l {
+  flex: none;
+  min-height: 72vh;
+}
+#vsx-l .pl-r {
+  min-height: 64px;
+}
+#vsx-l .pl-t b {
   font-size: 16px;
 }
-.vs-ex:focus-within {
-  outline: 3px solid #7fb2ff;
-  outline-offset: 2px;
+#vsx-l .pl-t small {
+  font-size: 14px;
+}
+.pl-s.vs-xq {
+  margin-top: 8px;
+}
+.vs-xt {
+  margin: 18px 4px 8px;
+  font: 700 17px/1.2 var(--body);
+}
+#vsx-l > .vs-xt:first-child {
+  margin-top: 6px;
 }
 .vs-list {
   border-radius: 22px;
