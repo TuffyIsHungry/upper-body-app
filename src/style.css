@@ -20104,6 +20104,260 @@ html.rm .yrx * {
   -webkit-mask-image: linear-gradient(#000 60%, transparent 96%);
   mask-image: linear-gradient(#000 60%, transparent 96%);
 }
+/* the exercises of the day, the one to do now is open */
+.vsp.wk {
+  gap: 12px;
+}
+.vsp.wk .vs-h {
+  margin: 2px 4px 0;
+  font-size: 38px;
+}
+.vs-day .vs-rule {
+  margin: 8px 4px 0;
+}
+.vs-exs {
+  display: grid;
+  gap: 10px;
+}
+.vs-i {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 70px;
+  padding: 11px 16px 11px 14px;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  -webkit-tap-highlight-color: transparent;
+}
+button.vs-i:not(:disabled) {
+  cursor: pointer;
+}
+button.vs-i:not(:disabled):active {
+  background: color-mix(in srgb, var(--fg) 6%, var(--surface));
+}
+.vs-i > i,
+.vs-now header > i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  font: 800 20px/1 var(--display);
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+}
+.vs-i.ok > i {
+  background: var(--good);
+  color: #06180d;
+}
+.vs-i.ok > i svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+}
+.vs-i span,
+.vs-now header span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.vs-i b {
+  font: 700 18px/1.2 var(--body);
+}
+.vs-i small {
+  font-size: 15px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+.vs-i small.lo {
+  color: var(--fg);
+}
+.vs-now {
+  display: grid;
+  gap: 12px;
+  padding: 14px 14px 14px;
+  border-radius: 26px;
+  background: var(--surface);
+  border: 2px solid var(--c);
+}
+.vs-now header {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+.vs-now header > i {
+  background: var(--c);
+  color: #fff;
+}
+.vs-now header b {
+  font: 800 27px/1.02 var(--display);
+  text-wrap: balance;
+}
+.vs-now header small {
+  font-size: 16px;
+  color: var(--muted);
+}
+.vs-now .wu-row,
+.vs-now .vs-rule {
+  margin: 0;
+}
+.vs-now .vs-list {
+  background: none;
+  border-radius: 18px;
+}
+.vs-now .vs-p {
+  min-height: 68px;
+}
+.vs-now .vs-p .vs-hd {
+  width: 50px;
+  height: 50px;
+}
+.vs-now .vs-pn b {
+  font-size: 18px;
+}
+.vs-now .vs-pn small {
+  font-size: 14px;
+}
+.vs-now .vs-pw b {
+  font-size: 27px;
+}
+.vs-now .vs-add {
+  min-height: 54px;
+}
+.vs-list.who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 8px 12px;
+}
+.vs-list.who span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px;
+}
+.vs-list.who .vs-hd {
+  width: 42px;
+  height: 42px;
+}
+.vs-list.who .vs-add {
+  width: auto;
+  padding: 0;
+  min-height: 44px;
+}
+.vs-list.who .vs-add i {
+  width: 32px;
+  height: 32px;
+}
+.vs-pick {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.vs-pick.n4 {
+  grid-template-columns: repeat(2, 1fr);
+}
+.vs-pick button {
+  all: unset;
+  box-sizing: border-box;
+  min-height: 44px;
+  border-radius: 14px;
+  text-align: center;
+  font: 700 15px/1 var(--body);
+  white-space: nowrap;
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.vs-pick button[aria-pressed="true"] {
+  color: var(--fg);
+  box-shadow: inset 0 0 0 2px var(--fg);
+}
+.vs-add.solo {
+  justify-content: center;
+  padding: 0;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.vs-score {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.vs-score div {
+  flex: 1;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+}
+.vs-score .vs-hd {
+  width: 62px;
+  height: 62px;
+}
+.vs-score b {
+  font: 800 34px/1 var(--display);
+}
+.vs-score small {
+  font-size: 15px;
+  color: var(--muted);
+}
+.vs-score .first small {
+  color: var(--fg);
+  font-weight: 700;
+}
+/* the game of the open exercise: one wide picture, the whole of it is the play button */
+.vs-t.big {
+  width: 100%;
+  height: 176px;
+  border-radius: 20px;
+}
+.vs-t.big .vs-tp:after {
+  inset: 40% 0 0;
+}
+.vs-t.big .vs-tn {
+  right: 120px;
+}
+.vs-t.big .vs-tn b {
+  font-size: 32px;
+}
+.vs-t.big .vs-tn small {
+  font-size: 16px;
+}
+.vs-t .vs-go {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 2;
+  padding: 15px 24px;
+  border-radius: 15px;
+  font: 800 19px/1 var(--body);
+  background: #ffc53d;
+  color: #221a05;
+}
+.t-hold {
+  --tg: #06303f;
+}
+.t-hold .vs-tp {
+  background-image: url(../vs/bg-still.webp);
+  background-position: 50% 28% !important;
+}
+.t-hold .vs-tp img {
+  display: none;
+}
 .vs-wh,
 .vs-go-on {
   all: unset;
@@ -21757,6 +22011,12 @@ html.vs-open {
 .vs-payers.p-push span:last-child:not(:first-child) {
   translate: 15cqw 0;
 }
+.vsx[data-g="pay"] .vs-stage.still {
+  background: #0f6c78;
+}
+.vsx[data-g="pay"] .vs-stage.still .vs-bg {
+  background-image: url(../vs/bg-still.webp);
+}
 .vsx[data-g="pay"] .vs-stage.party {
   background: #35105c;
 }
@@ -21774,6 +22034,24 @@ html.vs-open {
   50% {
     transform: translateY(-9px) rotate(5deg);
   }
+}
+.vs-downs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+.vs-downs .vs-b:disabled {
+  opacity: .35;
+}
+.vs-payers span.ko {
+  animation: none !important;
+}
+.vs-payers span.ko img {
+  animation: none !important;
+}
+.vs-cnt.hit b {
+  color: #ffd23d;
 }
 .vs-cnt {
   display: flex;
