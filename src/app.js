@@ -1659,6 +1659,8 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
       error: "Retrying",
     };
     el.querySelector("span").textContent = label || L[s] || s;
+    const fx = $(".fx-set"); // the same button on the simple screen
+    if (fx) fx.dataset.s = s;
   }
   async function connect() {
     const c = window.claude;
