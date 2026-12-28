@@ -18906,6 +18906,282 @@ html .fxv .fx-go.chk {
   min-height: 52px;
 }
 
+/* superset: a chain in the list, a line with a switch under the boxes of the set */
+.fx-names li.fx-sl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fx-names li.fx-sl>button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.fx-ss {
+  color: var(--muted);
+}
+
+.fx-ss svg {
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+
+.fx-names .fx-ss {
+  order: 1;
+  position: relative;
+  justify-content: center;
+  width: 38px;
+  height: 28px;
+  flex: none;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb,var(--fg) 22%,transparent);
+}
+
+/* easier to hit than it looks */
+.fx-names .fx-ss:after {
+  content: "";
+  position: absolute;
+  inset: -4px -8px -4px -4px;
+}
+
+.fx-names .fx-ss[aria-checked=true] {
+  background: color-mix(in srgb,var(--c) 30%,var(--surface));
+  box-shadow: none;
+  color: var(--fg);
+}
+
+.fx-ss.wide {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-height: 46px;
+  margin: 16px auto 0;
+  padding: 0 14px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--fg) 15%,transparent);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.fx-ss.wide[aria-checked=true] {
+  color: var(--fg);
+}
+
+.fx-ss.wide span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fx-ss.wide i {
+  flex: none;
+  width: 42px;
+  height: 26px;
+  border-radius: 13px;
+  background: color-mix(in srgb,var(--fg) 24%,transparent);
+  transition: background .2s;
+}
+
+.fx-ss.wide i:before {
+  content: "";
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 3px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform .2s;
+}
+
+.fx-ss.wide[aria-checked=true] i {
+  background: var(--c);
+}
+
+.fx-ss.wide[aria-checked=true] i:before {
+  transform: translateX(16px);
+}
+
+/* going back to change a set */
+.fx-h.bk {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.fx-h.bk .fx-clk {
+  gap: 8px;
+}
+
+.fx-h.bk .fx-hb {
+  margin-left: auto;
+}
+
+.fx-bk {
+  flex: none;
+}
+
+.fx-clk span i {
+  font-style: normal;
+}
+
+.fx-names button u {
+  flex: none;
+  display: grid;
+  margin: 0 -4px 0 -4px;
+  text-decoration: none;
+  color: var(--muted);
+}
+
+.fx-names button u svg {
+  width: 17px;
+  height: 17px;
+}
+
+.m-edit .fx-h {
+  min-height: 46px;
+}
+
+.fxe-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fxe-top .fx-ex {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: clamp(21px,6.4vw,26px);
+}
+
+.fxe-top .fx-r {
+  width: 48px;
+  height: 48px;
+}
+
+.fxe-top .fx-r:disabled {
+  opacity: .28;
+}
+
+.fxe-top svg.nx {
+  transform: scaleX(-1);
+}
+
+.fxe-l {
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.fxe,
+.fxe-h {
+  display: grid;
+  grid-template-columns: 40px minmax(0,1fr) minmax(0,1fr);
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.fxe-h {
+  margin-bottom: -6px;
+  text-align: center;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.fxe-c {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb,var(--fg) 28%,transparent);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.fxe-c[aria-pressed=true] {
+  background: var(--c);
+  box-shadow: none;
+  color: var(--on-c);
+}
+
+.fxe-c svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.fxe-n {
+  display: flex;
+  align-items: center;
+  height: 58px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--fg) 15%,transparent);
+}
+
+.fxe-n:focus-within {
+  box-shadow: inset 0 0 0 2px var(--c);
+}
+
+.fxe-n .fx-r {
+  width: 42px;
+  height: 58px;
+  border-radius: 18px;
+  background: none;
+  box-shadow: none;
+}
+
+.fxe-n .fx-r svg {
+  width: 20px;
+  height: 20px;
+}
+
+.fxe-n input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: 0;
+  text-align: center;
+  font-family: var(--display);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.fxe-n input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.fxe:not(.ok) .fxe-n input {
+  opacity: .6;
+}
+
+.fxe-t {
+  grid-column: 2/-1;
+  font-size: 20px;
+}
+
+.fxe .fx-drop {
+  grid-column: 2/-1;
+}
+
 /* the end */
 .fx-done {
   padding-top: 26px;
@@ -19296,6 +19572,39 @@ html .fxv .fx-go.chk {
 }
 
 @media (max-width:350px) {
+  .fx-h.bk {
+    gap: 8px;
+  }
+
+  .fx-h.bk .fx-clk span i {
+    display: none;
+  }
+
+  .fxe,
+  .fxe-h {
+    gap: 8px;
+    grid-template-columns: 36px minmax(0,1fr) minmax(0,1fr);
+  }
+
+  .fxe-c {
+    width: 36px;
+    height: 36px;
+  }
+
+  .fxe-n .fx-r {
+    width: 34px;
+  }
+
+  .fxe-n input {
+    font-size: 23px;
+  }
+
+  .fx-h>button.fx-bk {
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+  }
+
   .fx-hb {
     gap: 6px;
   }
@@ -19367,6 +19676,24 @@ html .fxv .fx-go.chk {
     padding-top: 18px;
   }
 
+  .fx-ss.wide {
+    min-height: 36px;
+    margin-top: 8px;
+  }
+
+  .fx-ss.wide~p:not(.fx-xr) {
+    display: none;
+  }
+
+  .fxe-l {
+    gap: 10px;
+  }
+
+  .fxe-n,
+  .fxe-n .fx-r {
+    height: 50px;
+  }
+
   .fx-top .fx-bx {
     margin-top: 12px;
   }
@@ -19397,6 +19724,14 @@ html .fxv .fx-go.chk {
     font-size: 16px;
   }
 
+  .fx-names .fx-ss {
+    height: 24px;
+  }
+
+  .fx-names .fx-ss:after {
+    inset: -1px -8px -1px -4px;
+  }
+
   .fxv.m-before {
     padding-bottom: calc(var(--tabh) + var(--sb) + 14px);
   }
@@ -19409,6 +19744,17 @@ html .fxv .fx-go.chk {
   .fx-mid {
     gap: 12px;
     padding-top: 14px;
+  }
+
+  .fx-mid:has(.fx-ss.wide) {
+    gap: 7px;
+    padding-top: 12px;
+  }
+
+  .fx-top .fx-ss.wide {
+    min-height: 34px;
+    margin-top: 6px;
+    font-size: 15px;
   }
 
   .fx-top .fx-bx {
