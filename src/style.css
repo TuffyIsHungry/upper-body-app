@@ -18202,6 +18202,12 @@ html.fx .view {
   color: var(--muted);
 }
 
+/* on the detailed screen, when the simple one is your main screen: the way back */
+.fx-tg.back {
+  background: var(--glow,var(--pull));
+  color: var(--on-c,#fff);
+}
+
 .fxv {
   --st:env(safe-area-inset-top,0px);
   --sb:env(safe-area-inset-bottom,0px);
@@ -18219,6 +18225,10 @@ html.fx .view {
   .fxv {
     height: 100vh;
   }
+}
+
+.fxv.m-before {
+  --used:calc(534px + 54px*var(--in,0));
 }
 
 .fxv.m-before,
@@ -18379,7 +18389,7 @@ html.fx .view {
   align-items: center;
   gap: 10px;
   width: 100%;
-  height: clamp(28px,calc((100svh - var(--st) - var(--sb) - 478px)/var(--n)),46px);
+  height: clamp(28px,calc((100svh - var(--st) - var(--sb) - var(--used,478px))/var(--n)),46px);
   text-align: left;
   font-size: 16.8px;
   font-weight: 500;
@@ -19071,6 +19081,213 @@ html .fxv .fx-go.chk {
   text-overflow: ellipsis;
 }
 
+/* around the workout: the week, the name with "...", the line that matters */
+.fx-wkd {
+  flex: none;
+  margin-top: 12px;
+}
+
+.fx-wkd .strip button {
+  padding: 9px 0 12px;
+}
+
+/* the date is already at the top: the days are enough here */
+.fx-wkd .strip .dn {
+  display: none;
+}
+
+.fx-wkd .strip .dl {
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.fx-wkd .strip button[aria-current=date] .dl {
+  color: var(--fg);
+}
+
+.fx-wkd .strip button.is-today .dl {
+  color: var(--c);
+}
+
+.fx-wkd .strip .dot {
+  bottom: 5px;
+}
+
+.fx-tt {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.fx-tt .fx-t {
+  margin: 0 0 0 8px;
+  min-width: 0;
+}
+
+.fx-o {
+  flex: none;
+  border-radius: 50%;
+}
+
+.fx-set {
+  position: relative;
+}
+
+.fx-set[data-s=error]:after,
+.fx-set[data-s=local]:after,
+.fx-set[data-s=slow]:after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.fx-info {
+  flex: none;
+  margin: 14px 0 0;
+}
+
+.fx-in {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 15px;
+  text-align: left;
+  font-size: 16px;
+  color: var(--fg);
+  background: color-mix(in srgb,var(--f) 20%,var(--surface));
+}
+
+.fx-in svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--f);
+}
+
+.fx-in svg:last-child {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+
+.fx-in span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fx-go.quiet {
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--fg) 15%,transparent);
+}
+
+.fx-foot>.fx-g+.fx-go {
+  margin-top: 10px;
+}
+
+.fx-foot .fx-any {
+  min-height: 48px;
+}
+
+.fx-off.sm {
+  margin-top: 6px;
+  font-size: 16px;
+}
+
+.fx-big .tlcs {
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  padding: 1px;
+  gap: 10px;
+}
+
+.fx-big .tlc:last-child:nth-child(odd) {
+  grid-column: 1/-1;
+}
+
+.fx-big .tlc {
+  height: 92px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  gap: 6px;
+}
+
+.fx-big .tlc small {
+  font-size: 13px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.fx-big .tlc b {
+  font-size: 32px;
+}
+
+.dayfx {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dayfx h2 {
+  font-size: 26px;
+}
+
+.dayfx h3 {
+  margin: 8px 0 -4px;
+  font-size: 19px;
+}
+
+.dayfx .tbar {
+  margin: 0;
+}
+
+.dayfx .tlc {
+  height: 62px;
+  background: var(--surface-2);
+}
+
+.dayfx .tlc small {
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.dayfx .tlc b {
+  font-size: 21px;
+}
+
+.dayfx>.linkb {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 24px;
+}
+
+.fx-g.wide {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.fx-g.wide svg {
+  width: 18px;
+  height: 18px;
+}
+
 /* narrow phones */
 @media (max-width:380px) {
   .fx-clk {
@@ -19107,6 +19324,42 @@ html .fxv .fx-go.chk {
 @media (max-height:700px) {
   .fx-mid .fx-xr+p {
     display: none;
+  }
+
+  .m-before {
+    --used:calc(482px + 52px*var(--in,0));
+  }
+
+  .fx-wkd {
+    margin-top: 6px;
+  }
+
+  .fx-tt {
+    margin-top: 8px;
+  }
+
+  .fx-tt .fx-t {
+    font-size: 46px;
+  }
+
+  .fx-info {
+    margin-top: 8px;
+  }
+
+  .fx-foot .fx-say {
+    min-height: 40px;
+  }
+
+  .fx-foot .fx-q {
+    margin-bottom: 8px;
+  }
+
+  .fxv .fx-foot .feel-b button {
+    min-height: 48px;
+  }
+
+  .fx-foot .fx-go.start {
+    height: 60px;
   }
 
   .fx-mid {

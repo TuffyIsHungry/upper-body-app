@@ -16877,6 +16877,16 @@ service cloud.firestore {
     const n = a.classList.contains("show");
     a.classList.remove("full");
     a.style.setProperty("--c", TYPES[e.type]);
+    if (SET().ui.focus) {
+      const isT = t === today();
+      const top = `${sickDayCard(t)}${injCard(t)}${isT ? yrToday() : ""}`;
+      a.innerHTML = `<div class="grab"></div><div class="dayopts dayfx"><h2>${isT ? "Your day" : fShort(t)}</h2>${top}${isT ? `${tlStats(t)}${sickNow() && !isDone(t) ? "" : coachCard()}` : ""}
+        ${e.rest ? "" : `<h3>${escH(e.name)}</h3>${modeBar(t)}<div class="fx-mg">${injOn(t) ? "" : `<button class="fx-g" data-act="injopen">Injury</button>`}<button class="fx-g" data-act="vs" data-v="1">Versus</button>${S.full ? "" : `<button class="fx-g wide" data-act="fxfull">All the details${IC.right}</button>`}</div>`}
+        ${e.rest && !S.full ? `<button class="fx-g wide" data-act="fxfull" style="margin-top:16px">All the details${IC.right}</button>` : ""}
+        <button class="linkb" data-act="close">Close</button></div>`;
+      if (!n) showSheet();
+      return;
+    }
     a.innerHTML = `<div class="grab"></div><div class="dayopts"><h2 class="sec-t" style="margin-bottom:4px">${e.name} \xB7 ${fShort(t)}</h2><p class="small muted" style="margin-bottom:14px">${e.light ? e.tip : s.note}</p>${modeBar(t)}
     <button class="btn ghost" data-act="close" style="margin-top:16px">Done</button></div>`;
     if (!n) {
@@ -16990,15 +17000,19 @@ service cloud.firestore {
   /* ================= focus mode =================
      Today with only what you need to lift: before (names + how you feel), one set at a time with big numbers, the rest
      timer with one question, and the end. It draws the same workout as the normal screen (same log, timer, coach), so
-     you can switch at any moment. Settings: ui.focus. It covers today's workout; other days keep the normal screen. */
+     you can switch at any moment. Settings: ui.focus = this is the main screen, for every day of the week.
+     Around the workout: the week, one line when something matters (fxInfo), and "..." with the rest of the day
+     (openDayOpts): how you slept, protein, weight, coach, express, sick... and the detailed screen (S.full). */
   const FX_IC = {
     focus:
       '<svg class="i" viewBox="0 0 24 24"><path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"/><circle cx="12" cy="12" r="2.6"/></svg>',
+    gear: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3 5.5 5.5"/></svg>',
     minus: '<svg class="i" viewBox="0 0 24 24"><path d="M6 12h12"/></svg>',
     plus: '<svg class="i" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg>',
   };
 
-  const focusOn = () => !!SET().ui.focus && !vsOn() && S.tab === "today" && !S.edit && S.sel === wkDay();
+  // S.full: you opened the detailed screen from here (until you go back, change tab or close the app)
+  const focusOn = () => !!SET().ui.focus && !S.full && !vsOn() && S.tab === "today" && !S.edit;
 
   // which of the screens to draw
   function fxMode(d) {
@@ -17079,9 +17093,9 @@ service cloud.firestore {
       : `<div class="fx-clk"><b>${fShort(d)}</b></div>`;
     const more =
       live && !isDone(d)
-        ? `<button class="fx-b" data-act="fxmenu" aria-label="More: undo, swap, skip, finish">${IC_MORE}</button>`
-        : "";
-    return `<header class="fx-h">${left}<div class="fx-hb">${more ? "" : `<button class="fx-b fx-vs" data-act="vs" data-v="1" aria-label="Versus">VS</button>`}${fxLevel()}${more}<button class="fx-b on" data-act="focus" aria-pressed="true" aria-label="Turn focus mode off">${FX_IC.focus}</button></div></header>${live ? `<div class="fx-bar"><i style="width:${c.tot ? ((c.ok / c.tot) * 100).toFixed(1) : 0}%"></i></div>` : ""}`;
+        ? `<button class="fx-b" data-act="fxmenu" aria-label="More: undo, swap, skip, finish, settings">${IC_MORE}</button>`
+        : `<button class="fx-b fx-set" data-act="sheet" data-s="${$("#sync").dataset.s}" aria-label="Settings">${FX_IC.gear}</button>`;
+    return `<header class="fx-h">${left}<div class="fx-hb">${fxLevel()}${more}</div></header>${live ? `<div class="fx-bar"><i style="width:${c.tot ? ((c.ok / c.tot) * 100).toFixed(1) : 0}%"></i></div>` : ""}`;
   }
 
   function fxNames(d, cur) {
@@ -17096,7 +17110,9 @@ service cloud.firestore {
       const tag = done
         ? f === 1 || f === 3
           ? `<em class="${f === 1 ? "fe-w" : "fe-s"}">${FEEL[f]}</em>`
-          : ""
+          : isDone(d)
+            ? fxBest(doc, it)
+            : ""
         : n > 5
           ? `<em class="num">${ok}/${n}</em>`
           : fxBoxes(ok, n);
@@ -17108,20 +17124,93 @@ service cloud.firestore {
   const fxStar = () =>
     `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${(COACH_IC && COACH_IC.star) || ""}</svg>`;
 
+  // the best set of an exercise, next to its name once the workout is finished
+  function fxBest(doc, it) {
+    const q = okSetsOf(doc, it.k).reduce((m, x) => (!m || (x.w || 0) > (m.w || 0) ? x : m), null);
+    if (!q || it.ex.chk || q.r == null) return "";
+    return `<em class="num">${q.w ? `${kg(q.w)} kg \xD7 ` : ""}${q.r}</em>`;
+  }
+
+  // what you must not miss, most important first. Nothing special = nothing on the screen
+  function fxInfo(d) {
+    const L = [];
+    const t = today();
+    const wk = wkOf(d);
+    const add = (c, svg, b, txt) => L.push({ c, svg, b, txt });
+    const ic = (k) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${COACH_IC[k]}</svg>`;
+    if (d === t && IN_SAFARI) add("var(--warn)", ic("warn"), "This is Safari", "open the app from your home screen");
+    if (sickOn(d) && !isDone(d)) {
+      const p = sickNow();
+      add("var(--sick)", SICK_SVG, p && d === t ? `Sick, day ${diffD(p.from, t) + 1}` : "Sick day", "your streak is safe");
+    }
+    const cur = injCur();
+    const area = injOn(d);
+    if (d === t && cur && cur.to < t) add("var(--warn)", XT.inj, `Is your ${cur.area.toLowerCase()} better?`, "tap to answer");
+    else if (area && !wk.rest) {
+      const p = plan(d);
+      const n = p.filter((x) => x.ex.injS || x.ex.injL || x.auto === "injury").length;
+      add("var(--warn)", XT.inj, `${area} injury`, n ? `${n} exercise${n > 1 ? "s" : ""} changed` : "nothing today loads it");
+    }
+    const sl = d === t && !isDone(d) && !wk.rest ? sleepH((dayDoc(d) || {}).sleep) : null;
+    if (sl != null && sl < 6) add("var(--warn)", ic("moon"), `Short night, ${fH(sl)}`, "take it easy");
+    if (phase(d).key === "deload" && !wk.rest && !easyOn(d)) add("var(--core)", ic("info"), phase(d).label.split(" \xB7 ")[0], "half the sets, same weights");
+    const m = [isExpress(d) && "Express", expWeeks().includes(mondayOf(d)) && "Exam week", travelOn(d) && "Travel"].filter(Boolean);
+    if (m.length && !wk.rest) add("var(--c)", IC.ok, m.join(", "), bannerMeta(d));
+    if (!L.length) return "";
+    // several at once share one line; the menu has them all
+    const x = L[0];
+    const txt = L.length > 1 ? L.map((y) => `<b>${y.b}</b>`).join(" \xB7 ") : `<b>${x.b}</b> \xB7 ${x.txt}`;
+    return `<button class="fx-in" data-act="dayopts" style="--f:${x.c}">${x.svg}<span>${txt}</span>${IC.right}</button>`;
+  }
+
+  // the top of every screen before and after the workout: the week, the name of the day and "..."
+  function fxDay(d) {
+    const wk = wkOf(d);
+    const info = fxInfo(d);
+    return `${fxHead(d, false)}<div class="fx-wkd">${strip(d)}</div><div class="fx-tt"><h1 class="fx-t">${wk.rest ? "Rest day" : escH(wk.name)}</h1><button class="fx-b fx-o" data-act="dayopts" aria-label="Your day: sleep, protein, weight, coach, express, sick, all the details">${IC_MORE}</button></div>${info ? `<div class="fx-info">${info}</div>` : ""}`;
+  }
+
+  // the bottom of a day that isn't today
+  function fxOther(d) {
+    const t = wkDay();
+    const live = liveNow(t);
+    const back = `<button class="fx-go${live ? "" : " quiet"}" data-act="gotoday">${live ? "Back to your workout" : "Back to today"}</button>`;
+    const m = sessionMin(dayDoc(d));
+    const c = counts(d);
+    if (isDone(d))
+      return `<div class="fx-say"><span>${c.ok} sets${m != null ? ` in ${m} min` : ""}</span></div><button class="fx-g" data-act="fxsum">Summary</button>${back}`;
+    if (d < t)
+      return `<div class="fx-say"><span>${c.ok ? `${c.ok} of ${c.tot} sets` : "Not done"}</span></div><button class="fx-g" data-act="fxfull">Log it now</button>${back}`;
+    return `<div class="fx-say"><span>${d === addD(t, 1) ? "Tomorrow" : `In ${diffD(t, d)} days`} \xB7 ${escH(bannerMeta(d))}</span></div>${back}`;
+  }
+
   function fxBefore(d) {
     const wk = wkOf(d);
     const done = isDone(d);
+    const other = d !== wkDay();
     const coach = SET().coach !== "off" && !wk.light;
     const c = counts(d);
     const m = sessionMin(dayDoc(d));
-    const foot = done
-      ? `<div class="fx-say"><span>${c.ok} sets${m != null ? ` in ${m} min` : ""}</span></div>${coach ? feelEnd(d) : ""}<div class="fx-two"><button class="fx-g" data-act="fxsum">Summary</button><button class="fx-g" data-act="fin">Reopen</button></div>`
-      : `${coach ? feelEasy(d) : ""}${
-          coach
-            ? `<p class="fx-q">How do you feel today?</p><div class="feel-b">${feelBtns("feelday", "", (dayDoc(d) || {}).feel || 0)}</div><div class="fx-say">${fxStar()}<span>${feelLine(d)}</span></div>`
-            : ""
-        }<button class="fx-go start" data-act="stwstart">${SW_PLAY}Start workout</button>`;
-    return `${fxHead(d, false)}<h1 class="fx-t">${escH(wk.name)}</h1>${fxNames(d, done ? null : fxNext(d))}<div class="fx-foot">${foot}</div>`;
+    const sick = !other && !done && d === today() && sickNow();
+    const foot = other
+      ? fxOther(d)
+      : done
+        ? `<div class="fx-say"><span>${c.ok} sets${m != null ? ` in ${m} min` : ""}</span></div>${coach ? feelEnd(d) : ""}<div class="fx-two"><button class="fx-g" data-act="fxsum">Summary</button><button class="fx-g" data-act="fin">Reopen</button></div>`
+        : sick
+          ? `<div class="fx-say"><span>Rest, drink, sleep. The gym can wait.</span></div><button class="fx-go start" data-act="sickend">${IC.check}I'm better</button><button class="linkb fx-any" data-act="stwstart">Train anyway</button>`
+          : `${coach ? feelEasy(d) : ""}${
+              coach
+                ? `<p class="fx-q">How do you feel today?</p><div class="feel-b">${feelBtns("feelday", "", (dayDoc(d) || {}).feel || 0)}</div><div class="fx-say">${fxStar()}<span>${feelLine(d)}</span></div>`
+                : ""
+            }<button class="fx-go start" data-act="stwstart">${SW_PLAY}Start workout</button>`;
+    return `${fxDay(d)}${fxNames(d, done || other || sick ? null : fxNext(d))}<div class="fx-foot">${foot}</div>`;
+  }
+
+  // a rest day: what counts today is sleep, food and your weight
+  function fxOff(d) {
+    const wk = wkOf(d);
+    const other = d !== wkDay();
+    return `${fxDay(d)}<p class="fx-off">${wk.rest ? escH(bannerMeta(d)) : "No exercises yet"}</p>${wk.rest ? `<p class="fx-off sm">Muscle is built while you recover.</p>` : `<button class="fx-g" data-act="progedit" style="margin:18px 8px 0">Edit plan</button>`}<div class="fx-foot">${other ? fxOther(d) : `<div class="fx-big">${tlStats(d)}</div>`}</div>`;
   }
 
   // one big number with − and +: it's a normal input, so you can also tap it and type
@@ -17265,11 +17354,12 @@ service cloud.firestore {
     const was = S.fxM;
     S.fxM = mode;
     if (mode !== "rest") S.fxR = null;
+    const n = mode === "before" ? +!!fxInfo(d) : 0; // the line takes room from the list
     const body =
       mode === "off"
-        ? `${fxHead(d, false)}<h1 class="fx-t">${wk.rest ? "Rest day" : escH(wk.name)}</h1><p class="fx-off">${wk.rest ? escH(bannerMeta(d)) : "No exercises yet. Turn focus mode off to add some."}</p>`
+        ? fxOff(d)
         : { before: fxBefore, warm: fxWarmUp, set: fxSet, rest: fxRest, end: fxEndView }[mode](d);
-    return `<section class="fxv m-${mode}${was && was !== mode ? " fx-new" : ""}" style="--c:${wk.rest ? "var(--core)" : TYPES[wk.type]}">${body}</section>`;
+    return `<section class="fxv m-${mode}${was && was !== mode ? " fx-new" : ""}" style="--c:${wk.rest ? "var(--core)" : TYPES[wk.type]};--in:${n}">${body}</section>`;
   }
 
   function fxDraw() {
@@ -17290,7 +17380,11 @@ service cloud.firestore {
     H.toggle("fx", on);
     H.toggle("fx-live", on && ["warm", "set", "rest", "end"].includes(S.fxM));
     const b = $("#fxbtn");
-    if (b) b.hidden = !(S.tab === "today" && S.sel === wkDay()) || vsOn();
+    if (b) b.hidden = !(S.tab === "today" && (SET().ui.focus || S.sel === wkDay())) || vsOn();
+    if (b) {
+      b.classList.toggle("back", !!SET().ui.focus);
+      b.setAttribute("aria-label", SET().ui.focus ? "Back to the simple screen" : "Simple screen");
+    }
     if (!on) return;
     view.querySelectorAll(".fx-num input").forEach(fxPaint);
     // a long list opens on the exercise you're at
@@ -17360,6 +17454,17 @@ service cloud.firestore {
   }
 
   function fxToggle() {
+    if (SET().ui.focus) {
+      // the simple screen is your main screen: this only opens or closes the detailed one
+      S.full = !S.full && !S.edit;
+      S.edit = false;
+      S.fxM = null;
+      closeSheet();
+      scrollTo(0, 0);
+      render(S.full);
+      scrollTo(0, 0);
+      return syncStw();
+    }
     const on = !SET().ui.focus;
     setPath("ui.focus", on);
     S.fxK = null;
@@ -17393,7 +17498,7 @@ service cloud.firestore {
       : "";
     e.classList.remove("full");
     e.style.setProperty("--c", TYPES[wkOf(d).type]);
-    e.innerHTML = `<div class="grab"></div><div class="fx-menu">${ask}${it ? `<h2 class="sec-t">${fxName(it)}</h2>` : ""}<div class="fx-mg">${wu ? B("warm", "Show the warm-up") : ""}${it ? B("demo", "How to do it") + B("swap", "Swap") + B("later", "Do it later") + B("skip", "Skip it") : ""}${any ? B("undo", "Undo last set") : ""}${it ? B("xset", "Add a set") : ""}<button class="fx-g" data-act="vs" data-v="1">Versus</button>${B(st === "run" ? "pause" : "go", st === "run" ? "Pause" : "Resume")}${B("fin", "Finish workout")}</div><button class="linkb" data-act="close">Close</button></div>`;
+    e.innerHTML = `<div class="grab"></div><div class="fx-menu">${ask}${it ? `<h2 class="sec-t">${fxName(it)}</h2>` : ""}<div class="fx-mg">${wu ? B("warm", "Show the warm-up") : ""}${it ? B("demo", "How to do it") + B("swap", "Swap") + B("later", "Do it later") + B("skip", "Skip it") : ""}${any ? B("undo", "Undo last set") : ""}${it ? B("xset", "Add a set") : ""}<button class="fx-g" data-act="vs" data-v="1">Versus</button>${B(st === "run" ? "pause" : "go", st === "run" ? "Pause" : "Resume")}${B("fin", "Finish workout")}<button class="fx-g" data-act="fxfull">All the details</button><button class="fx-g" data-act="sheet">Settings</button></div><button class="linkb" data-act="close">Close</button></div>`;
     showSheet();
   }
 
@@ -17425,6 +17530,7 @@ service cloud.firestore {
   function fxAct(a, b) {
     const d = S.sel;
     if (a === "fxmenu") return fxMenu();
+    if (a === "fxfull") return fxToggle();
     if (a === "fxpick") {
       S.fxK = b.dataset.v;
       S.fxTap = true;
@@ -24221,7 +24327,7 @@ service cloud.firestore {
         ],
         "Timeline: your session as a thin path. List: a calm list. In both, the exercise you're on opens. Tiles: one square per exercise",
       )}
-      ${SWI("ui.focus", "Focus mode", "Only the essentials while you train: one set at a time, big numbers, the rest timer. Also the button at the top of Today.")}
+      ${SWI("ui.focus", "Simple main screen", "Only what you need: your workout, one set at a time, big numbers. The detailed screen stays one tap away, in the \u22EF menu.")}
       ${SWI("ui.figs", "Exercise pictures on cards", "Tap a picture to see it move")}
       ${SWI("ui.confetti", "Confetti when you finish")}
       ${SWI("ui.intro", "Countdown intro", "3, 2, 1, GO! when you tap Start workout")}
@@ -24672,6 +24778,7 @@ service cloud.firestore {
   function go(tab, anim = true) {
     const dir = Math.sign(TABS.indexOf(tab) - TABS.indexOf(S.tab));
     S.tab = tab;
+    S.full = false;
     if (location.hash !== "#" + tab) location.hash = tab;
     if (tab === "home") S.weekOff = 0;
     if (tab === "friends") FBS.at = 0; // opening the tab always fetches the latest numbers
@@ -25065,6 +25172,7 @@ service cloud.firestore {
     }
     if (a === "gotab") {
       const v = b.dataset.v;
+      if (b.closest("#sheet")) closeSheet();
       return TABS.includes(v)
         ? (v === "today" && ((S.sel = today()), (S.edit = false)),
           v === "sleep" && (S.night = today()),
@@ -25609,6 +25717,10 @@ service cloud.firestore {
       const lb = view.querySelector('.tbar [data-act="edit"]');
       if (lb) {
         lb.textContent = S.edit ? "Done" : "Reorder";
+      }
+      if (SET().ui.focus && !$("#exlist")) {
+        S.full = true; // the order changes on the detailed screen
+        return render(false);
       }
       flipList();
       return;
