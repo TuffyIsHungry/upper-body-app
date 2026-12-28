@@ -37,6 +37,9 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
 
   /* ================= PROGRAM (from the PDF plan) ================= */
   const TYPES = { push: "var(--push)", pull: "var(--pull)", legs: "var(--legs)", core: "var(--core)" };
+  /* Rest between sets, from what the research says about muscle growth: at least 2 min for lifts that use several joints
+     (150-180 s for the heaviest ones), 90 s for small one-joint lifts, never 60 s or less (IUSCA position stand 2021,
+     Schoenfeld 2016, Singer 2024). Only the easy core day rests less. Exercises outside the plan: see REST_X. */
   const X = (id, n, s, r, e, rest, restL, sw, m, o = {}) => ({ id, n, s, r, e, rest, restL, sw, m, ...o });
   const PROGRAM = {
     pushA: {
@@ -74,8 +77,8 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
           4,
           "12–20",
           "Last set to failure",
-          60,
-          "60 s",
+          90,
+          "90 s",
           "Dumbbell lateral raise",
           "Side delts",
           {
@@ -83,20 +86,20 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
             cue: "Lead with the elbow, stop around shoulder height, lower slowly. Light and strict beats heavy and swinging.",
           },
         ),
-        X("pdk", "Pec deck or cable fly", 2, "12–15", "RIR 0–1", 75, "60–90 s", "Dumbbell fly", "Chest"),
+        X("pdk", "Pec deck or cable fly", 2, "12–15", "RIR 0–1", 90, "90 s", "Dumbbell fly", "Chest"),
         X(
           "ote",
           "Overhead cable triceps extension",
           3,
           "10–15",
           "RIR 0–1",
-          75,
-          "60–90 s",
+          90,
+          "90 s",
           "Dumbbell overhead extension",
           "Triceps",
           { ss: 6 },
         ),
-        X("ccr", "Cable crunch", 3, "10–15", "RIR 0–1", 60, "60 s", "Machine crunch", "Abs", { ss: 5 }),
+        X("ccr", "Cable crunch", 3, "10–15", "RIR 0–1", 90, "90 s", "Machine crunch", "Abs", { ss: 5 }),
       ],
     },
     pullA: {
@@ -117,24 +120,24 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
           3,
           "10–15",
           "RIR 0–1",
-          60,
-          "60 s",
+          90,
+          "90 s",
           "Single-arm dumbbell row",
           "Lats",
           { per: "/side", cue: "Pull the elbow down to your hip. Full stretch at the top of every rep." },
         ),
-        X("rpd", "Reverse pec deck", 3, "12–20", "RIR 0", 60, "60 s", "Cable rear-delt fly", "Rear delts", {
+        X("rpd", "Reverse pec deck", 3, "12–20", "RIR 0", 90, "90 s", "Cable rear-delt fly", "Rear delts", {
           ss: 6,
         }),
-        X("idc", "Incline dumbbell curl", 3, "8–12", "RIR 0–1", 75, "60–90 s", "Cable curl", "Biceps"),
+        X("idc", "Incline dumbbell curl", 3, "8–12", "RIR 0–1", 90, "90 s", "Cable curl", "Biceps"),
         X(
           "clr",
           "Cable lateral raise",
           2,
           "15–20",
           "RIR 0–1",
-          60,
-          "60 s",
+          90,
+          "90 s",
           "Dumbbell lateral raise",
           "Side delts",
           { ss: 4 },
@@ -150,21 +153,21 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
       ex: [
         X("hsq", "Hack squat or back squat", 3, "6–10", "RIR 2", 180, "3 min", "Leg press", "Quads"),
         X("rdl", "Romanian deadlift", 3, "8–10", "RIR 2", 150, "2–3 min", "Dumbbell RDL", "Hamstrings"),
-        X("lex", "Leg extension", 2, "12–15", "RIR 0–1", 75, "60–90 s", "Goblet squat (slow)", "Quads"),
-        X("slc", "Seated leg curl", 2, "10–15", "RIR 0–1", 75, "60–90 s", "Lying leg curl", "Hamstrings"),
+        X("lex", "Leg extension", 2, "12–15", "RIR 0–1", 90, "90 s", "Goblet squat (slow)", "Quads"),
+        X("slc", "Seated leg curl", 2, "10–15", "RIR 0–1", 90, "90 s", "Lying leg curl", "Hamstrings"),
         X(
           "scf",
           "Standing calf raise",
           3,
           "10–15",
           "RIR 0–1",
-          60,
-          "60 s",
+          90,
+          "90 s",
           "Calf raise on leg press",
           "Calves",
           { ss: 6 },
         ),
-        X("hlr", "Hanging leg raise", 3, "10–15", "RIR 1", 60, "60 s", "Captain's chair knee raise", "Abs", {
+        X("hlr", "Hanging leg raise", 3, "10–15", "RIR 1", 90, "90 s", "Captain's chair knee raise", "Abs", {
           bw: true,
           ss: 5,
         }),
@@ -205,8 +208,8 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
           4,
           "12–20",
           "Last set to failure",
-          60,
-          "60 s",
+          90,
+          "90 s",
           "Machine lateral raise",
           "Side delts",
           { ss: 5, cue: "On the last set you may add 5–8 partial reps after failure." },
@@ -217,8 +220,8 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
           2,
           "12–15",
           "RIR 0–1",
-          75,
-          "60–90 s",
+          90,
+          "90 s",
           "Incline dumbbell fly",
           "Chest",
         ),
@@ -228,8 +231,8 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
           3,
           "10–15",
           "RIR 0–1",
-          75,
-          "60–90 s",
+          90,
+          "90 s",
           "Straight-bar pushdown",
           "Triceps",
           { ss: 3 },
@@ -261,25 +264,25 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
           2,
           "12–15",
           "RIR 0–1",
-          75,
-          "60–90 s",
+          90,
+          "90 s",
           "Dumbbell pullover",
           "Lats",
         ),
-        X("fpl", "Face pull", 3, "12–20", "RIR 0–1", 60, "60 s", "Reverse pec deck", "Rear delts"),
+        X("fpl", "Face pull", 3, "12–20", "RIR 0–1", 90, "90 s", "Reverse pec deck", "Rear delts"),
         X(
           "ccu",
           "Cable curl or hammer curl",
           3,
           "10–15",
           "RIR 0–1",
-          75,
-          "60–90 s",
+          90,
+          "90 s",
           "Barbell curl",
           "Biceps",
           { ss: 6 },
         ),
-        X("abw", "Ab wheel rollout", 3, "8–15", "RIR 1", 60, "60 s", "Decline crunch", "Abs", {
+        X("abw", "Ab wheel rollout", 3, "8–15", "RIR 1", 90, "90 s", "Decline crunch", "Abs", {
           bw: true,
           ss: 5,
         }),
@@ -292,12 +295,12 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
       time: "≈ 45 min",
       tip: "Superset 4 + 5: calves, then laterals. The extra side-delt work is what makes shoulders look wider.",
       ex: [
-        X("lpr", "Leg press", 3, "10–15", "RIR 1–2", 120, "2 min", "Hack squat", "Quads"),
-        X("bss", "Bulgarian split squat", 2, "8–12", "RIR 1–2", 90, "90 s", "Walking lunge", "Quads", {
+        X("lpr", "Leg press", 3, "10–15", "RIR 1–2", 150, "2–3 min", "Hack squat", "Quads"),
+        X("bss", "Bulgarian split squat", 2, "8–12", "RIR 1–2", 120, "2 min", "Walking lunge", "Quads", {
           per: "/side",
         }),
-        X("llc", "Lying leg curl", 3, "10–15", "RIR 0–1", 75, "60–90 s", "Seated leg curl", "Hamstrings"),
-        X("sca", "Seated calf raise", 3, "12–20", "RIR 0–1", 60, "60 s", "Standing calf raise", "Calves", {
+        X("llc", "Lying leg curl", 3, "10–15", "RIR 0–1", 90, "90 s", "Seated leg curl", "Hamstrings"),
+        X("sca", "Seated calf raise", 3, "12–20", "RIR 0–1", 90, "90 s", "Standing calf raise", "Calves", {
           ss: 5,
         }),
         X(
@@ -306,8 +309,8 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
           3,
           "15–20",
           "Last set to failure",
-          60,
-          "60 s",
+          90,
+          "90 s",
           "Cable lateral raise",
           "Side delts",
           { ss: 4 },
@@ -461,7 +464,7 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
   const BUILTIN = { ...PROGRAM },
     BUILTIN_WEEK = SCHEDULE.slice();
   const DEF_TIP =
-    "Heaviest lift first, while you're fresh. Rest 2–3 min after the big lifts and 60–90 s after the small ones.";
+    "Heaviest lift first, while you're fresh. Rest 2–3 min after the big lifts and 90 s after the small ones.";
   let PV = null;
   const CUSTOM = () => !!PV;
   function progAt(d) {
@@ -495,8 +498,7 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
       s: b.s || 3,
       r: b.r || (f.t ? "30 s" : f.bw ? "8–15" : "8–12"),
       e: b.e || "RIR 1–2",
-      rest: b.rest != null ? b.rest : 90,
-      restL: b.restL || "90 s",
+      ...restOf(id, b),
       per: f.per,
       cue: f.cue,
       bw: !!f.bw,
@@ -7078,8 +7080,23 @@ service cloud.firestore {
   const EX0 = {};
   for (const k in PROGRAM) for (const ex of PROGRAM[k].ex) if (!EX0[ex.id]) EX0[ex.id] = ex;
   for (const id in ALT) if (!EXM[ALT[id][0]]) EXM[ALT[id][0]] = EXM[id];
+  // Rest of the lifts outside the plan that use several joints; the other ones are small lifts: 90 s
+  const REST_X = { mcp: 150, lpd: 150, chu: 150, drd: 150, imp: 120, scn: 120, mrw: 120, sdr: 120, gsq: 120, wlu: 120 };
+  const REST_BIG = ["Lats", "Chest", "Quads", "Hamstrings", "Front delts"];
+  const restTxt = (s) => (s >= 180 ? "3 min" : s >= 150 ? "2–3 min" : s >= 120 ? "2 min" : s ? s + " s" : "—");
+  // slot = the exercise it replaces. A big lift never rests less than the slot did (heavier reps need it),
+  // a small one takes its own rest, and a slot of the easy core day keeps its short one.
+  function restOf(id, slot) {
+    const own = EX0[id];
+    if (!own && slot && slot.chk) return { rest: slot.rest, restL: slot.restL };
+    let s = own
+      ? own.rest
+      : REST_X[id] || (XINFO[id] && XINFO[id].mine && !XINFO[id].t && REST_BIG.includes(EXM[id]) ? 120 : 90);
+    if (s >= 120 && slot && slot.rest > s) s = slot.rest;
+    return { rest: s, restL: restTxt(s) };
+  }
   const ALTC = {};
-  // The alternative for a plan exercise. It keeps the slot's sets, reps, effort and rest; only the movement changes.
+  // The alternative for a plan exercise. It keeps the slot's sets, reps and effort; the movement and its rest change.
   function altOf(ex) {
     const a = ALT[ex.id];
     if (!a) return null;
@@ -7089,6 +7106,7 @@ service cloud.firestore {
       o = a[2] || {};
     return (ALTC[ck] = {
       ...ex,
+      ...restOf(a[0], ex),
       id: a[0],
       n: base ? base.n : a[1],
       cue: base ? base.cue : o.cue,
@@ -7219,7 +7237,7 @@ service cloud.firestore {
     return r;
   }
   const XC = {};
-  // a different movement in the same slot (keeps sets, reps, effort, rest)
+  // a different movement in the same slot (keeps sets, reps, effort; the rest is the movement's own)
   function mkEx(slot, id, extra) {
     const ck = [
       "mk",
@@ -7237,6 +7255,7 @@ service cloud.firestore {
     const f = exInfo(id);
     return (XC[ck] = {
       ...slot,
+      ...restOf(id, slot),
       id,
       n: f.n,
       cue: f.cue,
@@ -19349,9 +19368,25 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-28a";
+  const APP_VER = "2026-12-28b";
 
   const NEWS = [
+    {
+      v: "2026-12-28b",
+      d: "28 Dec",
+      items: [
+        [
+          "var(--good)",
+          "Longer rests, made for muscle growth",
+          "Small exercises now rest 90 s instead of 60 or 75 s, split squats 2 min, the leg press 2–3 min. Research finds slightly more growth above 60 s, and at least 2 min is advised for big lifts.",
+        ],
+        [
+          "var(--pull)",
+          "A swapped exercise brings its own rest",
+          "Before, swapping a fly for a bench press kept the short rest of the fly. Now every exercise gets the rest it needs.",
+        ],
+      ],
+    },
     {
       v: "2026-12-28a",
       d: "28 Dec",
@@ -24590,7 +24625,7 @@ service cloud.firestore {
       `<ul class="bul" style="--c:var(--push)">
         <li><b>Heaviest lift first</b>, while you're fresh. It gets a warm-up and 2–3 min of rest.</li>
         <li><b>Then the secondary lifts</b>, with about 2 min of rest.</li>
-        <li><b>Small exercises last</b>, with 60–90 s of rest.${CUSTOM() ? "" : " Two of them are paired as a superset to save time."}</li>
+        <li><b>Small exercises last</b>, with 90 s of rest.${CUSTOM() ? "" : " Two of them are paired as a superset to save time."}</li>
         <li>The rest timer starts by itself when you tick a set.</li>
       </ul>`,
     )}
