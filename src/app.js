@@ -5319,7 +5319,7 @@ service cloud.firestore {
       intro: true,
       scroll: true,
       swipe: true,
-      focus: false,
+      simple: true,
       tabs: null,
       hide: [],
       freeze: true,
@@ -13652,7 +13652,7 @@ service cloud.firestore {
     }
     if (MQ.matches && motionPref() === "system") {
       f =
-        '<section class="card motion-note" style="--c:var(--pull)"><p class="small">Your iPhone has <b>Reduce Motion</b> on, so the exercise animations and effects are paused.</p><button class="btn" data-act="motion" data-v="on" style="width:auto;padding:0 16px;height:42px;font-size:14px">Turn on</button></section>' +
+        motionNote() +
         f;
     }
     return f;
@@ -16871,6 +16871,9 @@ service cloud.firestore {
     );
   }
 
+  const motionNote = () =>
+    '<section class="card motion-note" style="--c:var(--pull)"><p class="small">Your iPhone has <b>Reduce Motion</b> on, so the exercise animations and effects are paused.</p><button class="btn" data-act="motion" data-v="on" style="width:auto;padding:0 16px;height:42px;font-size:14px">Turn on</button></section>';
+
   function openDayOpts() {
     const t = S.sel;
     const e = wkOf(t);
@@ -16879,9 +16882,9 @@ service cloud.firestore {
     const n = a.classList.contains("show");
     a.classList.remove("full");
     a.style.setProperty("--c", TYPES[e.type]);
-    if (SET().ui.focus) {
+    if (SET().ui.simple) {
       const isT = t === today();
-      const top = `${sickDayCard(t)}${injCard(t)}${isT ? yrToday() : ""}`;
+      const top = `${sickDayCard(t)}${injCard(t)}${isT ? yrToday() : ""}${isT && MQ.matches && motionPref() === "system" ? motionNote() : ""}`;
       a.innerHTML = `<div class="grab"></div><div class="dayopts dayfx"><h2>${isT ? "Your day" : fShort(t)}</h2>${top}${isT ? `${tlStats(t)}${sickNow() && !isDone(t) ? "" : coachCard()}` : ""}
         ${e.rest ? "" : `<h3>${escH(e.name)}</h3>${modeBar(t)}<div class="fx-mg">${injOn(t) ? "" : `<button class="fx-g" data-act="injopen">Injury</button>`}<button class="fx-g" data-act="vs" data-v="1">Versus</button>${S.full ? "" : `<button class="fx-g wide" data-act="fxfull">All the details${IC.right}</button>`}</div>`}
         ${e.rest && !S.full ? `<button class="fx-g wide" data-act="fxfull" style="margin-top:16px">All the details${IC.right}</button>` : ""}
@@ -16894,6 +16897,25 @@ service cloud.firestore {
     if (!n) {
       showSheet();
     }
+  }
+
+  // a level or a perfect week you just reached: shown once Today is on the screen
+  function checkUps() {
+    setTimeout(() => {
+      if (S.tab !== "today" || S.sel !== today() || $("#sheet").classList.contains("show")) {
+        return;
+      }
+      const w = checkLevel();
+      const k = checkPerfect();
+      if (w) {
+        lvlFX(w);
+      } else if (k) {
+        toast(`Perfect week: ${weekPlanN()} of ${weekPlanN()}`);
+        if (SET().ui.confetti) {
+          confetti();
+        }
+      }
+    }, 600);
   }
 
   function vToday() {
@@ -16925,21 +16947,7 @@ service cloud.firestore {
       if (!(notTiles() && !wk.rest)) {
         c2 += sickNow() && !isDone(t) ? "" : coachCard();
       }
-      setTimeout(() => {
-        if (S.tab !== "today" || S.sel !== today() || $("#sheet").classList.contains("show")) {
-          return;
-        }
-        const w = checkLevel();
-        const k = checkPerfect();
-        if (w) {
-          lvlFX(w);
-        } else if (k) {
-          toast(`Perfect week: ${weekPlanN()} of ${weekPlanN()}`);
-          if (SET().ui.confetti) {
-            confetti();
-          }
-        }
-      }, 600);
+      checkUps();
     }
     if (notTiles() && !wk.rest) {
       return h + vTodayTL(d, c2);
@@ -16994,7 +17002,7 @@ service cloud.firestore {
     h += `<div id="finwrap">${finBtn(d)}</div>`;
     if (MQ.matches && motionPref() === "system") {
       h =
-        '<section class="card motion-note" style="--c:var(--pull)"><p class="small">Your iPhone has <b>Reduce Motion</b> on, so the exercise animations and effects are paused.</p><button class="btn" data-act="motion" data-v="on" style="width:auto;padding:0 16px;height:42px;font-size:14px">Turn on</button></section>' +
+        motionNote() +
         h;
     }
     return h;
@@ -17002,7 +17010,7 @@ service cloud.firestore {
   /* ================= focus mode =================
      Today with only what you need to lift: before (names + how you feel), one set at a time with big numbers, the rest
      timer with one question, and the end. It draws the same workout as the normal screen (same log, timer, coach), so
-     you can switch at any moment. Settings: ui.focus = this is the main screen, for every day of the week.
+     you can switch at any moment. Settings: ui.simple = this is the main screen, for every day of the week.
      Around the workout: the week, one line when something matters (fxInfo), and "..." with the rest of the day
      (openDayOpts): how you slept, protein, weight, coach, express, sick... and the detailed screen (S.full). */
   const FX_IC = {
@@ -17014,7 +17022,7 @@ service cloud.firestore {
   };
 
   // S.full: you opened the detailed screen from here (until you go back, change tab or close the app)
-  const focusOn = () => !!SET().ui.focus && !S.full && !vsOn() && S.tab === "today" && !S.edit;
+  const focusOn = () => !!SET().ui.simple && !S.full && !vsOn() && S.tab === "today" && !S.edit;
 
   // which of the screens to draw
   function fxMode(d) {
@@ -17353,6 +17361,7 @@ service cloud.firestore {
     const mode = fxMode(d);
     const wk = wkOf(d);
     S.liveK = d + "|" + liveNow(d);
+    if (d === today() && (mode === "before" || mode === "off")) checkUps(); // never in the middle of a workout
     const was = S.fxM;
     S.fxM = mode;
     if (mode !== "rest") S.fxR = null;
@@ -17382,10 +17391,10 @@ service cloud.firestore {
     H.toggle("fx", on);
     H.toggle("fx-live", on && ["warm", "set", "rest", "end"].includes(S.fxM));
     const b = $("#fxbtn");
-    if (b) b.hidden = !(S.tab === "today" && (SET().ui.focus || S.sel === wkDay())) || vsOn();
+    if (b) b.hidden = !(S.tab === "today" && (SET().ui.simple || S.sel === wkDay())) || vsOn();
     if (b) {
-      b.classList.toggle("back", !!SET().ui.focus);
-      b.setAttribute("aria-label", SET().ui.focus ? "Back to the simple screen" : "Simple screen");
+      b.classList.toggle("back", !!SET().ui.simple);
+      b.setAttribute("aria-label", SET().ui.simple ? "Back to the simple screen" : "Simple screen");
     }
     if (!on) return;
     view.querySelectorAll(".fx-num input").forEach(fxPaint);
@@ -17456,7 +17465,7 @@ service cloud.firestore {
   }
 
   function fxToggle() {
-    if (SET().ui.focus) {
+    if (SET().ui.simple) {
       // the simple screen is your main screen: this only opens or closes the detailed one
       S.full = !S.full && !S.edit;
       S.edit = false;
@@ -17467,8 +17476,10 @@ service cloud.firestore {
       scrollTo(0, 0);
       return syncStw();
     }
-    const on = !SET().ui.focus;
-    setPath("ui.focus", on);
+    // it was off in Settings: the button on the detailed screen makes it the main screen again
+    const on = true;
+    S.full = false;
+    setPath("ui.simple", on);
     S.fxK = null;
     S.fxM = null;
     if (on) {
@@ -19338,9 +19349,25 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-27c";
+  const APP_VER = "2026-12-28a";
 
   const NEWS = [
+    {
+      v: "2026-12-28a",
+      d: "28 Dec",
+      items: [
+        [
+          "var(--good)",
+          "The simple screen is now your main screen",
+          "Today opens on just your workout and Start. Tap a day of the week to see it, and the gear for Settings. When something matters (an injury, a short night, a sick day), one line tells you.",
+        ],
+        [
+          "var(--pull)",
+          "Everything else is in the ⋯ button",
+          "Protein, sleep, weight, the coach, Express, Sick, Versus, and “All the details”, which opens the screen you had before. Prefer that one first? Settings, Workout screen.",
+        ],
+      ],
+    },
     {
       v: "2026-12-27c",
       d: "27 Dec",
@@ -20476,25 +20503,25 @@ service cloud.firestore {
       "var(--good)",
       '<svg class="i" viewBox="0 0 24 24"><path d="M8 5.5l10 6.5-10 6.5z"/></svg>',
       "Start your workout",
-      "Tap <b>Start workout</b> on Home or Today. The timer starts and you can compare with last time at the end.",
+      "Tap <b>Start workout</b> on Today. The timer starts and you can compare with last time at the end. Tap another day of the week to see it.",
     ],
     [
       "var(--pull)",
       '<svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
-      "Tick each set",
-      "Type the weight and reps, or just tap the circle to use last time's numbers. <b>+ Extra set</b> adds one more, <b>⋯</b> has notes, pain and skip.",
+      "One set at a time",
+      "Check the weight and the reps, lift, tap <b>Done</b>. <b>⋯</b> has the rest: undo, swap, skip, and the detailed screen with everything.",
     ],
     [
       "var(--push)",
       '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.8M9.8 2.8h4.4M12 2.8V6"/></svg>',
       "Rest between sets",
-      "A rest timer starts by itself after each set, with <b>+15</b> and <b>Skip</b>. It shows your last sessions of that exercise while you wait.",
+      "A rest timer starts by itself after each set, with <b>+15 s</b> and <b>Skip</b>. It says what comes next.",
     ],
     [
       "var(--core)",
       '<svg class="i" viewBox="0 0 24 24"><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/></svg>',
       "Level up",
-      "Every set earns points. Your badge at the top levels up, and each muscle on Home gets its own rank. Train it more, it climbs faster.",
+      "Every set earns points. Your badge at the top levels up, and each muscle in Progress gets its own rank. Train it more, it climbs faster.",
     ],
   ];
   function tour(i = 0) {
@@ -24329,7 +24356,7 @@ service cloud.firestore {
         ],
         "Timeline: your session as a thin path. List: a calm list. In both, the exercise you're on opens. Tiles: one square per exercise",
       )}
-      ${SWI("ui.focus", "Simple main screen", "Only what you need: your workout, one set at a time, big numbers. The detailed screen stays one tap away, in the \u22EF menu.")}
+      ${SWI("ui.simple", "Simple main screen", "Only what you need: your workout, one set at a time, big numbers. The detailed screen stays one tap away, in the \u22EF menu.")}
       ${SWI("ui.figs", "Exercise pictures on cards", "Tap a picture to see it move")}
       ${SWI("ui.confetti", "Confetti when you finish")}
       ${SWI("ui.intro", "Countdown intro", "3, 2, 1, GO! when you tap Start workout")}
@@ -24797,6 +24824,7 @@ service cloud.firestore {
       if (b.dataset.tab !== S.tab) {
         go(b.dataset.tab);
       } else if (S.tab === "today") {
+        if (S.full) fxToggle(); // a second tap on Today leaves the detailed screen
         goToday();
       }
     }
@@ -24820,6 +24848,8 @@ service cloud.firestore {
       S.guide = false;
       return openSheet();
     }
+    // these change what the "..." of the day shows, or open their own page
+    if (/^(injext|sickend|yropen|yrhide|motion)$/.test(a) && b.closest(".dayfx")) closeSheet();
     if (/^stw(pause|go|reset|start)?$/.test(a)) {
       return stwAct(a);
     }
@@ -25720,7 +25750,7 @@ service cloud.firestore {
       if (lb) {
         lb.textContent = S.edit ? "Done" : "Reorder";
       }
-      if (SET().ui.focus && !$("#exlist")) {
+      if (SET().ui.simple && !$("#exlist")) {
         S.full = true; // the order changes on the detailed screen
         return render(false);
       }
@@ -27647,6 +27677,7 @@ service cloud.firestore {
         if (S.sel === lastDay) S.sel = today();
         if (S.night === lastDay) S.night = today();
         lastDay = today();
+        S.full = false;
         S.open.clear();
         render(false);
       } else if (S.tab === "today") {
