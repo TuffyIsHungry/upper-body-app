@@ -17038,6 +17038,8 @@ service cloud.firestore {
     gear: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3 5.5 5.5"/></svg>',
     minus: '<svg class="i" viewBox="0 0 24 24"><path d="M6 12h12"/></svg>',
     plus: '<svg class="i" viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg>',
+    back: '<svg class="i" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg>',
+    link: '<svg class="i" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7L12 6.3"/><path d="M14 10a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 0 0 5.7 5.7L12 17.7"/></svg>',
   };
 
   // S.full: you opened the detailed screen from here (until you go back, change tab or close the app)
@@ -17045,6 +17047,7 @@ service cloud.firestore {
 
   // which of the screens to draw
   function fxMode(d) {
+    if (fxEdIt(d)) return "edit";
     if (wkOf(d).rest || !plan(d).length) return "off";
     if (isDone(d)) return S.fxEnd === d ? "end" : "before";
     if (!liveNow(d)) return "before";
@@ -17066,6 +17069,34 @@ service cloud.firestore {
     const mate = p.find((x) => x.i === cur.ex.ss - 1 && !x.skip);
     const n = (it) => okSetsOf(dayDoc(d), it.k).length;
     return mate && ssOnX(cur.ex, mate.ex) && fxOpen(d, mate) && n(mate) < n(cur) ? mate : cur;
+  }
+
+  // the exercise it can be paired with in a superset, while both still have sets to do
+  function fxMate(d, it) {
+    if (!it || !it.ex.ss || isDone(d) || !fxOpen(d, it)) return null;
+    return plan(d).find((x) => x.i === it.ex.ss - 1 && fxOpen(d, x)) || null;
+  }
+
+  // superset on or off: a small chain in the list, a line with a switch on the page of the set
+  function fxSs(d, it, wide) {
+    const mate = fxMate(d, it);
+    if (!mate) return "";
+    const on = ssOnX(it.ex, mate.ex);
+    return `<button class="fx-ss${wide ? " wide" : ""}" data-act="fxss" data-v="${ssKeyX(it.ex, mate.ex)}" data-m="${on ? "off" : "on"}" role="switch" aria-checked="${on}" aria-label="Superset with ${fxName(mate)}">${FX_IC.link}${wide ? `<span>Superset with ${fxName(mate).toLowerCase()}</span><i></i>` : ""}</button>`;
+  }
+
+  // S.fxEd: the exercise you went back to, to correct its sets
+  const fxEdIt = (d) => (S.fxEd && S.fxEd.d === d && plan(d).find((it) => it.k === S.fxEd.k && !it.skip)) || null;
+
+  // the last set you did: [exercise, set]
+  function fxLast(d) {
+    const doc = dayDoc(d);
+    const l = S.lastTick && S.lastTick.d === d ? [S.lastTick.k, S.lastTick.i] : T && T.hx && T.hx.d === d && T.hx.s;
+    if (l && ((((doc || {}).ex || {})[l[0]] || [])[l[1]] || {}).ok) return l;
+    const it = plan(d)
+      .filter((x) => !x.skip && okSetsOf(doc, x.k).length)
+      .pop();
+    return it ? [it.k, okSetsOf(doc, it.k).length - 1] : null;
   }
 
   const fxName = (it) => escH(it.ex.n.split(" (")[0]);
@@ -17100,7 +17131,7 @@ service cloud.firestore {
       <div class="fx-wf"><button class="fx-go" data-act="wu" data-v="${it.k}">${IC.check}Warm-up done</button><button class="linkb" data-act="fxwskip" data-v="${it.k}">Skip it</button></div></div>`;
   }
 
-  const fxLeft = (n) => (n > 0 ? `<b class="num">${n}</b> set${n === 1 ? "" : "s"} left` : "All sets done");
+  const fxLeft = (n) => (n > 0 ? `<b class="num">${n}</b><i> set${n === 1 ? "" : "s"}</i> left` : "All sets done");
 
   // one little box per set: ticked, the one to do now, still to come
   function fxBoxes(ok, n) {
@@ -17117,6 +17148,10 @@ service cloud.firestore {
 
   function fxHead(d, live) {
     const c = counts(d);
+    const back =
+      live && fxLast(d)
+        ? `<button class="fx-b fx-bk" data-act="fxback" aria-label="Go back to change a set you did">${FX_IC.back}</button>`
+        : "";
     const left = live
       ? `<div class="fx-clk"><b class="num" id="fx-clock">${fmtDur(sessionMs(dayDoc(d)) || 0)}</b><span id="fx-n">${fxLeft(c.tot - c.ok)}</span></div>`
       : `<div class="fx-clk"><b>${fShort(d)}</b></div>`;
@@ -17124,7 +17159,7 @@ service cloud.firestore {
       live && !isDone(d)
         ? `<button class="fx-b" data-act="fxmenu" aria-label="More: undo, swap, skip, finish, settings">${IC_MORE}</button>`
         : `<button class="fx-b fx-set" data-act="sheet" data-s="${$("#sync").dataset.s}" aria-label="Settings">${FX_IC.gear}</button>`;
-    return `<header class="fx-h">${left}<div class="fx-hb">${fxLevel()}${more}</div></header>${live ? `<div class="fx-bar"><i style="width:${c.tot ? ((c.ok / c.tot) * 100).toFixed(1) : 0}%"></i></div>` : ""}`;
+    return `<header class="fx-h${back ? " bk" : ""}">${back}${left}<div class="fx-hb">${fxLevel()}${more}</div></header>${live ? `<div class="fx-bar"><i style="width:${c.tot ? ((c.ok / c.tot) * 100).toFixed(1) : 0}%"></i></div>` : ""}`;
   }
 
   function fxNames(d, cur) {
@@ -17145,7 +17180,10 @@ service cloud.firestore {
         : n > 5
           ? `<em class="num">${ok}/${n}</em>`
           : fxBoxes(ok, n);
-      return `<li><button class="${on ? "on" : ""}${done ? " done" : ""}" data-act="fxpick" data-v="${it.k}"${on ? ' aria-current="true"' : ""}${done ? " disabled" : ""}><i>${done ? IC.check : ""}</i><span>${fxName(it)}</span>${tag}</button></li>`;
+      // a finished exercise opens to correct it, the others become the one to do now
+      const ed = done || isDone(d) || (ok && d < wkDay());
+      const ss = d < wkDay() ? "" : fxSs(d, it);
+      return `<li${ss ? ' class="fx-sl"' : ""}><button class="${on ? "on" : ""}${done ? " done" : ""}" data-act="${ed ? "fxed" : "fxpick"}" data-v="${it.k}"${on ? ' aria-current="true"' : ""}${ed ? ` aria-label="${fxName(it)}. Change its sets"` : ""}><i>${done ? IC.check : ""}</i><span>${fxName(it)}</span>${tag}${ed ? `<u>${IC.right}</u>` : ""}</button>${ss}</li>`;
     });
     return `<ul class="fx-names" style="--n:${rows.length}">${rows.join("")}</ul>`;
   }
@@ -17303,7 +17341,7 @@ service cloud.firestore {
       nx && nx.c && SET().coach !== "off"
         ? `<b class="${nx.c < 0 ? "fe-w" : "fe-s"}">${nx.c < 0 ? "Lighter" : "Heavier"} now</b> · last set: ${nx.q.r} rep${nx.q.r === 1 ? "" : "s"}`
         : fxLine(d, it);
-    const top = `<div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1>${fxBoxes(j, n)}${fxExtra(d)}${line ? `<p>${line}</p>` : ""}</div>`;
+    const top = `<div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1>${fxBoxes(j, n)}${fxSs(d, it, true)}${fxExtra(d)}${line ? `<p>${line}</p>` : ""}</div>`;
     let mid;
     let btn = `<button class="fx-go chk" data-act="chk">${IC.check}Done</button>`;
     if (holdOf(ex)) {
@@ -17321,6 +17359,73 @@ service cloud.firestore {
       mid = `<div class="fx-sts">${fxStat(d, it, j, "w", g, st)}${fxStat(d, it, j, "r", g, st)}${drop}</div>`;
     }
     return `${fxHead(d, true)}<div class="fxs fx-mid" data-ex="${k}" data-i="${j}"><i class="sn" hidden></i>${top}${mid}${btn}</div>`;
+  }
+
+  /* going back: every set of an exercise you did, to change the numbers or untick one. The rest timer keeps running, and
+     the arrows go to the other exercises of the day */
+  function fxEdit(d) {
+    const it = fxEdIt(d);
+    const { ex, k } = it;
+    const doc = dayDoc(d);
+    const n = setsFor(d, ex, k);
+    const arr = ((doc && doc.ex) || {})[k] || [];
+    const all = fxEdAll(d);
+    const at = all.findIndex((x) => x.k === k);
+    const go = (x, c, t) =>
+      `<button class="fx-r" data-act="fxed" data-v="${x ? x.k : ""}"${x ? "" : " disabled"} aria-label="${t} exercise${x ? `, ${fxName(x)}` : ""}">${FX_IC.back.replace('class="i"', `class="i${c}"`)}</button>`;
+    const step = (j, f, val, ph, name) =>
+      `<div class="fxe-n"><button class="fx-r" data-act="fxstep" data-n="${f}" data-v="-1" aria-label="Set ${j + 1}, less ${name}">${FX_IC.minus}</button><input class="num" data-f="${f}" inputmode="${f === "w" ? "decimal" : "numeric"}" placeholder="${ph}" value="${val}" aria-label="Set ${j + 1} ${name}" autocomplete="off"><button class="fx-r" data-act="fxstep" data-n="${f}" data-v="1" aria-label="Set ${j + 1}, more ${name}">${FX_IC.plus}</button></div>`;
+    let rows = "";
+    for (let j = 0; j < n; j++) {
+      const st = arr[j] || {};
+      if (holdOf(ex)) {
+        rows += holdRow(d, ex, k, j, st, holdTarget(d, ex), xsets(d, k), n);
+        continue;
+      }
+      let mid = `<b class="fxe-t">${escH(ex.r)}${ex.per ? " " + escH(ex.per) : ""}</b>`;
+      if (!ex.chk) {
+        const g = setGoal(d, it, j);
+        const ph = (v) => (num(v) != null ? kg(num(v)) : "–");
+        mid = step(j, "w", st.w != null ? kg(st.w) : "", ph(g.w), "weight") + step(j, "r", st.r != null ? st.r : "", ph(g.r), "reps");
+        if (dropOn(d, ex, k)) {
+          const q = dropGoal(d, it, j, st.w);
+          mid += `<div class="fx-drop"><span>then drop to</span><input data-f="dw" inputmode="decimal" placeholder="${q.w != null ? kg(q.w) : "kg"}" value="${st.dw != null ? kg(st.dw) : ""}" aria-label="Set ${j + 1} drop weight in kg"><span>kg ×</span><input data-f="dr" inputmode="numeric" placeholder="${q.r != null ? q.r : "max"}" value="${st.dr != null ? st.dr : ""}" aria-label="Set ${j + 1} drop reps"></div>`;
+        }
+      }
+      rows += `<div class="fxs fxe${st.ok ? " ok" : ""}" data-ex="${k}" data-i="${j}"><i class="sn" hidden></i><button class="fxe-c" data-act="chk" aria-label="Set ${j + 1} done" aria-pressed="${!!st.ok}">${st.ok ? IC.check : j + 1}</button>${mid}</div>`;
+    }
+    const live = liveNow(d);
+    const head = holdOf(ex) || ex.chk ? "" : `<div class="fxe-h"><span></span><span>${ex.bw ? "kg added" : "kg"}</span><span>reps${ex.per ? " " + escH(ex.per) : ""}</span></div>`;
+    return `<header class="fx-h"><div class="fx-clk"><b>Change a set</b><span id="fx-et">${fxEdRest()}</span></div></header>
+      <div class="fx-mid"><div class="fxe-top">${go(all[at - 1], "", "Previous")}<h1 class="fx-ex">${fxName(it)}</h1>${go(all[at + 1], " nx", "Next")}</div>
+      ${holdOf(ex) ? `<div class="ex fx-hold" data-card="${k}"><div class="sets">${rows}</div></div>` : `<div class="fxe-l">${head}${rows}</div>`}
+      <button class="fx-go" data-act="fxedx">${live ? "Back to your workout" : `${IC.check}Done`}</button></div>`;
+  }
+
+  // the exercises you can go back to: the ones with a set done, plus the one that is open
+  const fxEdAll = (d) =>
+    plan(d).filter((x) => !x.skip && (isDone(d) || okSetsOf(dayDoc(d), x.k).length || (S.fxEd && S.fxEd.k === x.k)));
+
+  // the rest that goes on while you correct a set
+  function fxEdRest() {
+    if (!T || !T.hx || T.hx.d !== S.sel) return "";
+    return T.over ? `Extra rest <b class="num">${extraTxt()}</b>` : `${fxRestTxt().l} <b class="num">${fxRestTxt().t}</b>`;
+  }
+
+  // a corrected set can make or lose a record: look at the sets again, in the order they were done
+  function fxRecords(d, ex, arr) {
+    if (ex.chk || holdOf(ex)) return;
+    const prev = bestBefore(ex, d);
+    let best = 0;
+    for (const q of arr) {
+      if (!q || !q.ok) continue;
+      const sc = score(ex, q.w, q.r);
+      const pr = (q.w != null || q.r != null) && prev > 0 && sc > prev + 0.01 && sc > best;
+      if (pr) {
+        q.pr = true;
+        best = sc;
+      } else if (q.pr) q.pr = false;
+    }
   }
 
   // what's next, for the corner of the rest panel
@@ -17383,12 +17488,12 @@ service cloud.firestore {
     if (d === today() && (mode === "before" || mode === "off")) checkUps(); // never in the middle of a workout
     const was = S.fxM;
     S.fxM = mode;
-    if (mode !== "rest") S.fxR = null;
+    if (mode !== "rest" && mode !== "edit") S.fxR = null;
     const n = mode === "before" ? +!!fxInfo(d) : 0; // the line takes room from the list
     const body =
       mode === "off"
         ? fxOff(d)
-        : { before: fxBefore, warm: fxWarmUp, set: fxSet, rest: fxRest, end: fxEndView }[mode](d);
+        : { before: fxBefore, warm: fxWarmUp, set: fxSet, rest: fxRest, end: fxEndView, edit: fxEdit }[mode](d);
     return `<section class="fxv m-${mode}${was && was !== mode ? " fx-new" : ""}" style="--c:${wk.rest ? "var(--core)" : TYPES[wk.type]};--in:${n}">${body}</section>`;
   }
 
@@ -17408,7 +17513,7 @@ service cloud.firestore {
     const on = focusOn();
     const H = document.documentElement.classList;
     H.toggle("fx", on);
-    H.toggle("fx-live", on && ["warm", "set", "rest", "end"].includes(S.fxM));
+    H.toggle("fx-live", on && ["warm", "set", "rest", "end", "edit"].includes(S.fxM));
     const b = $("#fxbtn");
     if (b) b.hidden = !(S.tab === "today" && (SET().ui.simple || S.sel === wkDay())) || vsOn();
     if (b) {
@@ -17474,6 +17579,8 @@ service cloud.firestore {
       if (T && T.over) x.textContent = extraTxt();
       else x.closest(".fx-xr").remove();
     }
+    const et = $("#fx-et");
+    if (et) et.innerHTML = fxEdRest();
     const t = $("#fx-time");
     if (!t) return;
     const R = fxRestTxt();
@@ -17487,6 +17594,7 @@ service cloud.firestore {
     if (SET().ui.simple) {
       // the simple screen is your main screen: this only opens or closes the detailed one
       S.full = !S.full && !S.edit;
+      S.fxEd = null;
       S.edit = false;
       S.fxM = null;
       closeSheet();
@@ -17538,13 +17646,7 @@ service cloud.firestore {
   function fxUndo() {
     const d = S.sel;
     const doc = ensureDay(d);
-    let l = S.lastTick && S.lastTick.d === d ? [S.lastTick.k, S.lastTick.i] : T && T.hx && T.hx.s;
-    if (!l) {
-      const it = plan(d)
-        .filter((x) => okSetsOf(doc, x.k).length)
-        .pop();
-      l = it && [it.k, okSetsOf(doc, it.k).length - 1];
-    }
+    const l = fxLast(d);
     const q = l && (doc.ex[l[0]] || [])[l[1]];
     if (!q) return;
     q.ok = false;
@@ -17568,6 +17670,19 @@ service cloud.firestore {
       S.fxTap = true;
       return fxDraw();
     }
+    if (a === "fxback" || a === "fxed") {
+      const l = a === "fxed" ? [b.dataset.v] : fxLast(d);
+      if (!l) return;
+      S.fxEd = { d, k: l[0] };
+      S.holdEdit = null;
+      return fxDraw();
+    }
+    if (a === "fxedx") {
+      S.fxEd = null;
+      S.holdEdit = null;
+      return fxDraw();
+    }
+    if (a === "fxss") return ssSetX(b.dataset.v, b.dataset.m === "on");
     if (a === "fxskip") {
       S.fxR = null;
       endTimer();
@@ -17592,8 +17707,9 @@ service cloud.firestore {
     }
     if (a === "fxsum") return summary(d);
     if (a === "fxstep") {
-      const inp = b.closest(".fxs").querySelector(`input[data-f="${b.dataset.n}"]`);
-      const it = fxNext(d);
+      const row = b.closest(".fxs");
+      const inp = row.querySelector(`input[data-f="${b.dataset.n}"]`);
+      const it = plan(d).find((x) => x.k === row.dataset.ex);
       const cur = num(inp.value || inp.placeholder) ?? 0;
       const w = b.dataset.n === "w";
       const v = Math.max(w ? 0 : 1, cur + +b.dataset.v * (w ? CZ_step(it.ex) : 1));
@@ -19368,9 +19484,25 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-28b";
+  const APP_VER = "2026-12-28c";
 
   const NEWS = [
+    {
+      v: "2026-12-28c",
+      d: "28 Dec",
+      items: [
+        [
+          "var(--good)",
+          "Go back and change a set",
+          "During the workout, the arrow at the top left opens the exercise you just did: correct the weight or reps, or untick a set. The arrows next to its name go to the older ones. In the list, tap any finished exercise.",
+        ],
+        [
+          "var(--pull)",
+          "Superset on or off in one tap",
+          "Exercises that go together have a chain in the list and a switch on their page. Off gives the full rest after each set, and it changes right away, even during the 15 s switch.",
+        ],
+      ],
+    },
     {
       v: "2026-12-28b",
       d: "28 Dec",
@@ -26107,6 +26239,7 @@ service cloud.firestore {
         delete st[f];
       }
       S.lastTick = null;
+      if (focusOn() && T && T.hx && T.hx.s && T.hx.s[0] === k && T.hx.s[1] === i) endTimer(); // no set, no rest
       if (st.pr) {
         st.pr = false;
         row.classList.remove("pr");
@@ -26214,6 +26347,7 @@ service cloud.firestore {
       const n = setsFor(d, ex, k);
       const lastSet = arr.slice(0, n).filter((s) => s && s.ok).length === n;
       const c = counts(d);
+      if (S.fxEd) fxRecords(d, ex, arr);
       if (!st.pr && !focusOn()) {
         if (lastSet && c.ok < c.tot) {
           funStamp(row, TYPES[wk.type]);
@@ -26222,27 +26356,8 @@ service cloud.firestore {
         }
       }
       if (c.ok < c.tot && d === wkDay() && !doc.done) {
-        const mate = ex.ss ? plan(d).find((x) => x.i === ex.ss - 1 && !x.skip) : null;
-        const myOk = arr.slice(0, n).filter((s) => s && s.ok).length;
-        const mN = mate ? setsFor(d, mate.ex, mate.k) : 0;
-        const mOk = mate ? (doc.ex[mate.k] || []).slice(0, mN).filter((s) => s && s.ok).length : 0;
-        if (mate && ssOnX(ex, mate.ex) && mOk < mN && mOk < myOk) {
-          startTimer(15, "Superset \xB7 now " + mate.ex.n.split(" (")[0].toLowerCase(), TYPES[wk.type], {
-            id: mate.ex.id,
-            d,
-            next: true,
-            fixed: true,
-            s: [k, i],
-          });
-        } else {
-          const nx = lastSet ? nextOpen(d, k) : null;
-          startTimer(ex.rest, lastSet ? "next exercise" : ex.n, TYPES[wk.type], {
-            id: nx ? nx.ex.id : ex.id,
-            d,
-            next: !!nx,
-            s: [k, i],
-          });
-        }
+        // ticking a set you had forgotten isn't the start of a rest
+        if (!(focusOn() && S.fxEd)) restAfter(d, k, i);
       } else if (T && T.over) {
         endTimer();
       }
@@ -26276,7 +26391,9 @@ service cloud.firestore {
       celebrate();
     }
     CZ_sync(d, k);
-    if (focusOn()) {
+    if (focusOn() && S.fxEd) {
+      if (!st.ok) S.fxR = null;
+    } else if (focusOn()) {
       S.fxR = st.ok && !T && !doc.done ? Date.now() : null;
       S.fxTap = false;
       if (S.fxK && okSetsOf(doc, S.fxK).length) {
@@ -26284,6 +26401,56 @@ service cloud.firestore {
       }
     }
     refreshToday();
+  }
+
+  // the timer after a set: the short switch to the superset partner when it's behind, else the rest
+  // (spent = seconds already rested, when you change your mind about the superset)
+  function restAfter(d, k, i, spent = 0) {
+    const ex = slotEx(d, +k.split("@")[1]);
+    const doc = dayDoc(d);
+    const col = TYPES[wkOf(d).type];
+    const n = setsFor(d, ex, k);
+    const okN = (key, m) => ((doc.ex || {})[key] || []).slice(0, m).filter((s) => s && s.ok).length;
+    const myOk = okN(k, n);
+    const mate = ex.ss ? plan(d).find((x) => x.i === ex.ss - 1 && !x.skip) : null;
+    const mN = mate ? setsFor(d, mate.ex, mate.k) : 0;
+    const mOk = mate ? okN(mate.k, mN) : 0;
+    if (mate && ssOnX(ex, mate.ex) && mOk < mN && mOk < myOk) {
+      startTimer(15, "Superset \xB7 now " + mate.ex.n.split(" (")[0].toLowerCase(), col, {
+        id: mate.ex.id,
+        d,
+        next: true,
+        fixed: true,
+        s: [k, i],
+      });
+    } else {
+      const nx = myOk === n ? nextOpen(d, k) : null;
+      startTimer(ex.rest - spent, myOk === n ? "next exercise" : ex.n, col, {
+        id: nx ? nx.ex.id : ex.id,
+        d,
+        next: !!nx,
+        s: [k, i],
+      });
+    }
+  }
+
+  // superset switched on or off right after a set: the 15 s switch becomes the full rest, or the other way round
+  function ssTimer(key, on) {
+    const l = S.lastTick;
+    const d = wkDay();
+    if (!l || l.d !== d || isDone(d)) return;
+    const it = plan(d).find((x) => x.k === l.k);
+    const mate = it && it.ex.ss ? plan(d).find((x) => x.i === it.ex.ss - 1) : null;
+    if (!mate || ssKeyX(it.ex, mate.ex) !== key || !fxOpen(d, mate)) return;
+    if (okSetsOf(dayDoc(d), mate.k).length >= okSetsOf(dayDoc(d), l.k).length) return;
+    if (on) {
+      if (T && !T.over) restAfter(d, l.k, l.i);
+      return;
+    }
+    if (T && !(T.hx && T.hx.fixed)) return;
+    const spent = Math.round((Date.now() - l.at) / 1e3);
+    if (spent < it.ex.rest - 5) restAfter(d, l.k, l.i, spent);
+    else if (T) endTimer();
   }
 
   function ssKeyX(t, e) {
@@ -26307,6 +26474,7 @@ service cloud.firestore {
       s[t] = true;
     }
     setPath("ssoff", s);
+    ssTimer(t, e);
     toast(
       e
         ? "Superset: 15 s switch to the partner, then the full rest"
@@ -27311,6 +27479,7 @@ service cloud.firestore {
       st[el.dataset.f] = num(el.value);
       const exD = slotEx(S.sel, +k.split("@")[1]);
       if (exD) snapDrop(doc, S.sel, exD, k);
+      if (exD && st.ok && S.fxEd) fxRecords(S.sel, exD, arr);
       touch("d" + S.sel);
       if (st.ok) CZ_sync(S.sel, k);
       if (el.dataset.f === "w" && exD) {
