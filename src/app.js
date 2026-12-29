@@ -27525,7 +27525,7 @@ service cloud.firestore {
     const doc = S.docs[id];
     const qd = doc.qd;
     dropWork(doc);
-    doc.rs = Date.now();
+    doc.rs = Math.max(Date.now(), (doc._t || 0) + 1); // newer than every copy that still has the sets
     dataChanged();
     // a quest you finished without the workout (protein) stays won
     const q = qd && d === today() ? questFor(d) : null;
