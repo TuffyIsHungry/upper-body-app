@@ -1196,6 +1196,10 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
           if ("r" in q) {
             q.r = N(q.r);
           }
+          if ("n" in q) {
+            if (typeof q.n === "string") q.n = q.n.slice(0, SN_MAX);
+            else delete q.n;
+          }
           if ("h" in q && ![1, 2, 3].includes(q.h)) {
             delete q.h;
           }
@@ -1260,6 +1264,7 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
   // a set with anything in it (ticked, or a weight / reps typed)
   const setHas = (q) =>
     !!q && typeof q === "object" && (!!q.ok || q.w != null || q.r != null || q.t != null || q.t2 != null);
+  const SN_MAX = 120; // set.n = your note on that set ("" = you removed it, so an older copy doesn't bring it back)
   // what belongs to the workout itself in a day's data: gone when you restart it. The rest (sleep, weight, food, Express...) stays
   const WK_PARTS = "ex done start end last pms pz wu xs order skip keep swap drop feel fa cz plw pain rate qd".split(" ");
   function dropWork(v) {
@@ -1297,10 +1302,16 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
           b = B.ex[k];
         if (!Array.isArray(b)) continue;
         if (!Array.isArray(a)) {
-          if (b.some(setHas)) R.ex[k] = cp(b);
+          if (b.some((q) => setHas(q) || (q && q.n))) R.ex[k] = cp(b);
           continue;
         }
-        for (let i = 0; i < b.length; i++) if (!setHas(a[i]) && setHas(b[i])) a[i] = cp(b[i]);
+        for (let i = 0; i < b.length; i++) {
+          const n = a[i] && a[i].n != null ? a[i].n : b[i] && b[i].n;
+          if (!setHas(a[i]) && setHas(b[i])) a[i] = cp(b[i]);
+          if (!n && !a[i]) continue;
+          while (a.length < i) a.push(null);
+          if (n != null) a[i] = { ...a[i], n };
+        }
       }
     }
     if (isO(B.food)) {
@@ -1329,7 +1340,7 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
   }
   // what a merge would bring back, in words people understand
   function addCount(docs, from, back) {
-    const c = { days: 0, sets: 0, nights: 0, weights: 0, meals: 0, dates: [] };
+    const c = { days: 0, sets: 0, notes: 0, nights: 0, weights: 0, meals: 0, dates: [] };
     for (const id in from) {
       if (!/^d\d{4}-\d\d-\d\d$/.test(id)) continue;
       const a = docs[id],
@@ -1348,6 +1359,14 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
         c.sets += sets;
         any = true;
       }
+      const nts = Object.keys(m.ex || {}).reduce(
+        (n, k) => n + (m.ex[k] || []).filter((q, i) => q && q.n && ((had[k] || [])[i] || {}).n == null).length,
+        0,
+      );
+      if (nts) {
+        c.notes += nts;
+        any = true;
+      }
       if (m.sleep && m.sleep.bed && !(a && a.sleep && a.sleep.bed)) {
         c.nights++;
         any = true;
@@ -1363,13 +1382,14 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
       }
       if (any) c.dates.push(id.slice(1));
     }
-    c.total = c.sets + c.nights + c.weights + c.meals + c.days;
+    c.total = c.sets + c.notes + c.nights + c.weights + c.meals + c.days;
     return c;
   }
   const addWords = (c) =>
     [
       c.days && `${c.days} day${c.days > 1 ? "s" : ""}`,
       c.sets && `${c.sets} set${c.sets > 1 ? "s" : ""}`,
+      c.notes && `${c.notes} note${c.notes > 1 ? "s" : ""}`,
       c.nights && `${c.nights} night${c.nights > 1 ? "s" : ""} of sleep`,
       c.weights && `${c.weights} weigh-in${c.weights > 1 ? "s" : ""}`,
       c.meals && `${c.meals} meal${c.meals > 1 ? "s" : ""}`,
@@ -17360,7 +17380,10 @@ service cloud.firestore {
       nx && nx.c && SET().coach !== "off"
         ? `<b class="${nx.c < 0 ? "fe-w" : "fe-s"}">${nx.c < 0 ? "Lighter" : "Heavier"} now</b> · last set: ${nx.q.r} rep${nx.q.r === 1 ? "" : "s"}`
         : fxLine(d, it);
-    const top = `<div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1>${fxBoxes(j, n)}${fxSs(d, it, true)}${fxExtra(d)}${line ? `<p>${line}</p>` : ""}</div>`;
+    // with a note to read, the superset switch shrinks to its chain, so Done always fits on the screen
+    const note = snRow(d, k, j);
+    const ss = fxSs(d, it, !note);
+    const top = `<div class="fx-top${note && ss ? " tight" : ""}"><h1 class="fx-ex">${fxName(it)}</h1><div class="fx-bn">${note ? ss : ""}${fxBoxes(j, n)}<button class="fx-nb" data-act="snote" data-v="${k}|${j}" aria-label="Note on set ${j + 1}">${XI.note}</button></div>${note}${note ? "" : ss}${fxExtra(d)}${line ? `<p>${line}</p>` : ""}</div>`;
     let mid;
     let btn = `<button class="fx-go chk" data-act="chk">${IC.check}Done</button>`;
     if (holdOf(ex)) {
@@ -17398,7 +17421,7 @@ service cloud.firestore {
     for (let j = 0; j < n; j++) {
       const st = arr[j] || {};
       if (holdOf(ex)) {
-        rows += holdRow(d, ex, k, j, st, holdTarget(d, ex), xsets(d, k), n);
+        rows += holdRow(d, ex, k, j, st, holdTarget(d, ex), xsets(d, k), n) + snRow(d, k, j, true);
         continue;
       }
       let mid = `<b class="fxe-t">${escH(ex.r)}${ex.per ? " " + escH(ex.per) : ""}</b>`;
@@ -17411,13 +17434,15 @@ service cloud.firestore {
           mid += `<div class="fx-drop"><span>then drop to</span><input data-f="dw" inputmode="decimal" placeholder="${q.w != null ? kg(q.w) : "kg"}" value="${st.dw != null ? kg(st.dw) : ""}" aria-label="Set ${j + 1} drop weight in kg"><span>kg ×</span><input data-f="dr" inputmode="numeric" placeholder="${q.r != null ? q.r : "max"}" value="${st.dr != null ? st.dr : ""}" aria-label="Set ${j + 1} drop reps"></div>`;
         }
       }
-      rows += `<div class="fxs fxe${st.ok ? " ok" : ""}" data-ex="${k}" data-i="${j}"><i class="sn" hidden></i><button class="fxe-c" data-act="chk" aria-label="Set ${j + 1} done" aria-pressed="${!!st.ok}">${st.ok ? IC.check : j + 1}</button>${mid}</div>`;
+      rows += `<div class="fxs fxe${st.ok ? " ok" : ""}" data-ex="${k}" data-i="${j}"><i class="sn" hidden></i><button class="fxe-c" data-act="chk" aria-label="Set ${j + 1} done" aria-pressed="${!!st.ok}">${st.ok ? IC.check : j + 1}</button>${mid}${snRow(d, k, j, true)}</div>`;
     }
+    const lastOk = arr.reduce((m, q, j) => (q && q.ok && j < n ? j : m), 0);
+    const nb = `<button class="linkb fxe-nb" data-act="snote" data-v="${k}|${lastOk}">${XI.note}Note on a set</button>`;
     const live = liveNow(d);
     const head = holdOf(ex) || ex.chk ? "" : `<div class="fxe-h"><span></span><span>${ex.bw ? "kg added" : "kg"}</span><span>reps${ex.per ? " " + escH(ex.per) : ""}</span></div>`;
     return `<header class="fx-h"><div class="fx-clk"><b>Change a set</b><span id="fx-et">${fxEdRest()}</span></div></header>
       <div class="fx-mid"><div class="fxe-top">${go(all[at - 1], "", "Previous")}<h1 class="fx-ex">${fxName(it)}</h1>${go(all[at + 1], " nx", "Next")}</div>
-      ${holdOf(ex) ? `<div class="ex fx-hold" data-card="${k}"><div class="sets">${rows}</div></div>` : `<div class="fxe-l">${head}${rows}</div>`}
+      ${holdOf(ex) ? `<div class="ex fx-hold" data-card="${k}"><div class="sets">${rows}</div></div>` : `<div class="fxe-l">${head}${rows}</div>`}${nb}
       <button class="fx-go" data-act="fxedx">${live ? "Back to your workout" : `${IC.check}Done`}</button></div>`;
   }
 
@@ -17471,7 +17496,7 @@ service cloud.firestore {
     return `${fxHead(d, true)}${fxNames(d, it)}<section class="fx-panel"><div class="fx-ph"><b id="fx-rl">${R.l}</b><span>${fixed ? `Now: ${it ? fxName(it) : ""}` : fxThen(d, it)}</span></div>${wl}
       <div class="fx-time num" id="fx-time">${R.t}</div>
       ${A ? `<div class="fx-ask"><p class="fx-q">${escH(A.q)}</p><div class="feel-b">${feelBtns("feelset", l[0] + "|" + l[1], A.v)}</div></div>` : ""}
-      <div class="fx-two"><button class="fx-g" data-act="t15" id="fx-15"${T ? "" : " disabled"}>+15 s</button><button class="fx-g" data-act="fxskip" id="fx-skip">${R.b}</button></div></section>`;
+      <div class="fx-two${l ? " n3" : ""}"><button class="fx-g" data-act="t15" id="fx-15"${T ? "" : " disabled"}>+15 s</button>${l ? `<button class="fx-g${setNote(d, l[0], l[1]) ? " has" : ""}" data-act="snote" data-v="${l[0]}|${l[1]}" aria-label="Note on set ${l[1] + 1}, the one you just did">${XI.note}Note</button>` : ""}<button class="fx-g" data-act="fxskip" id="fx-skip">${R.b}</button></div></section>`;
   }
 
   function fxRestTxt() {
@@ -19503,9 +19528,20 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-29a";
+  const APP_VER = "2026-12-29b";
 
   const NEWS = [
+    {
+      v: "2026-12-29b",
+      d: "29 Dec",
+      items: [
+        [
+          "var(--pull)",
+          "A note on each set",
+          "Tap Note while you rest, or the pencil next to the boxes of a set. Next time you do the exercise, your note shows up on the same set.",
+        ],
+      ],
+    },
     {
       v: "2026-12-29a",
       d: "29 Dec",
@@ -21150,6 +21186,86 @@ service cloud.firestore {
     });
   }
   const notes = () => S.docs.notes || {};
+  /* ---- a note on one set (set.n). It comes back once, on the same set, the next time you do the exercise ---- */
+  const setNote = (d, k, i) => ((((dayDoc(d) || {}).ex || {})[k] || [])[i] || {}).n || "";
+  // the last session of an exercise before a day, whatever was logged in it: {date, n: [note of each set]}
+  function snPrev(exId, d) {
+    const all = memo("sn|" + exId, () => {
+      const out = [];
+      for (const id of Object.keys(S.docs)) {
+        const x = S.docs[id];
+        if (!/^d\d{4}-/.test(id) || !x || !x.ex) continue;
+        for (const k in x.ex) {
+          const a = x.ex[k];
+          if (k.split("@")[0] === exId && Array.isArray(a) && a.some((q) => q && (q.ok || q.n)))
+            out.push({ date: id.slice(1), n: a.map((q) => (q && q.n) || "") });
+        }
+      }
+      return out.sort((a, b) => (a.date < b.date ? -1 : 1));
+    });
+    return all.filter((x) => x.date < d).pop() || null;
+  }
+  const snLast = (d, k, i) => {
+    const p = snPrev(k.split("@")[0], d);
+    return p && p.n[i] ? { date: p.date, n: p.n[i] } : null;
+  };
+  // under a set: your note, else what you wrote on it last time
+  function snRow(d, k, i, own) {
+    const n = setNote(d, k, i);
+    const l = n || own ? null : snLast(d, k, i);
+    if (!n && !l) return "";
+    return `<button class="snote${n ? "" : " old"}" data-act="snote" data-v="${k}|${i}" aria-label="Set ${i + 1}, ${n ? "your note" : "note from last time"}: ${escH(n || l.n)}. Tap to ${n ? "change it" : "write one"}">${XI.note}<span>${n ? "" : "<b>Last time:</b> "}${escH(n || l.n)}</span></button>`;
+  }
+  // the sheet where you write it; the numbers at the top go to the other sets
+  function snSheet(k, i) {
+    const d = S.sel;
+    const it = plan(d).find((x) => x.k === k);
+    if (!it) return;
+    const n = setsFor(d, it.ex, k);
+    i = Math.max(0, Math.min(n - 1, i));
+    const l = snLast(d, k, i);
+    const e = $("#sheet");
+    S.sn = { d, k, i, ch: S.sn && S.sn.d === d && S.sn.k === k && S.sn.ch };
+    e.classList.remove("full");
+    e.style.setProperty("--c", TYPES[wkOf(d).type]);
+    e.innerHTML = `<div class="grab"></div><div><h2 class="sec-t sn-h">Note on set ${i + 1}</h2><p class="muted sn-x">${fxName(it)}</p></div>
+      ${n > 1 ? `<div class="sn-s" role="group" aria-label="Which set">${Array.from({ length: n }, (_, j) => `<button data-act="snset" data-v="${j}" aria-pressed="${j === i}" aria-label="Set ${j + 1}${setNote(d, k, j) ? ", has a note" : ""}">${j + 1}${setNote(d, k, j) ? "<i></i>" : ""}</button>`).join("")}</div>` : ""}
+      <textarea class="sn-i" id="snote" rows="2" maxlength="${SN_MAX}" enterkeyhint="done" placeholder="Tap to write: elbow felt off, had help…" aria-label="Note on set ${i + 1}">${escH(setNote(d, k, i))}</textarea>
+      <p class="sn-p muted">${l ? `<b>Last time (${fDM(l.date)}):</b> ${escH(l.n)}` : "You'll see it again on this set next time."}</p>
+      <button class="btn" data-act="close">Done</button>`;
+    if (!e.classList.contains("show")) showSheet();
+  }
+  // saved while you type
+  function snSave(v) {
+    const { d, k, i } = S.sn;
+    const n = v.replace(/\s+/g, " ").trim().slice(0, SN_MAX);
+    if (n === setNote(d, k, i)) return;
+    const doc = ensureDay(d);
+    const arr = doc.ex[k] || (doc.ex[k] = []);
+    while (arr.length <= i) arr.push(null);
+    (arr[i] || (arr[i] = {})).n = n;
+    S.sn.ch = true;
+    touch("d" + d);
+  }
+  // the screen under the sheet follows once it's closed
+  function snClosed() {
+    const { d, k, ch } = S.sn;
+    S.sn = null;
+    const el = $("#snote");
+    if (el) el.blur();
+    if (!ch || S.tab !== "today" || S.sel !== d) return;
+    if (focusOn()) fxDraw();
+    else if (!replaceCard(k)) flipList();
+  }
+  document.addEventListener("input", (e) => {
+    if (e.target.id === "snote" && S.sn) snSave(e.target.value);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.id === "snote" && e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      closeSheet();
+    }
+  });
   const IDLE = 30 * 60000;
   function sessionEnd(doc) {
     const now = Date.now();
@@ -21507,11 +21623,11 @@ service cloud.firestore {
     for (let j = 0; j < n; j++) {
       const st = arr[j] || {};
       if (hx) {
-        rows += holdRow(d, ex, k, j, st, hTg, nx, n) + feelRow(d, k, j);
+        rows += holdRow(d, ex, k, j, st, hTg, nx, n) + feelRow(d, k, j) + snRow(d, k, j);
       } else if (ex.chk) {
         rows += `<div class="set ${st.ok ? "ok" : ""} ${j >= n - nx ? "xset" : ""}" data-ex="${k}" data-i="${j}"><span class="sn">${j + 1}</span>
         <span class="chk-txt">${ex.r}${ex.per ? " " + ex.per : ""}</span>
-        <button class="chk" data-act="chk" aria-label="Set ${j + 1} done" aria-pressed="${!!st.ok}">${IC.check}</button></div>${feelRow(d, k, j)}`;
+        <button class="chk" data-act="chk" aria-label="Set ${j + 1} done" aria-pressed="${!!st.ok}">${IC.check}</button></div>${feelRow(d, k, j)}${snRow(d, k, j)}`;
       } else {
         const { w: wp, r: rp } = setGoal(d, it, j);
         const dl = dm
@@ -21525,7 +21641,7 @@ service cloud.firestore {
         rows += `<div class="set ${dm ? "dset" : ""} ${st.ok ? "ok" : ""} ${st.pr ? "pr" : ""} ${j >= n - nx ? "xset" : ""}" data-ex="${k}" data-i="${j}"><span class="sn">${st.pr ? "PR" : j + 1}</span>
         <input class="in" id="w-${d}-${k}-${j}" data-f="w" inputmode="decimal" placeholder="${wp}" value="${st.w != null ? kg(st.w) : ""}" aria-label="Set ${j + 1} ${ex.bw ? "added weight" : "weight"} in kg">
         <input class="in" id="r-${d}-${k}-${j}" data-f="r" inputmode="numeric" placeholder="${rp}" value="${st.r != null ? st.r : ""}" aria-label="Set ${j + 1} reps">
-        <button class="chk" data-act="chk" aria-label="Set ${j + 1}${dm ? " and its drop" : ""} done" aria-pressed="${!!st.ok}">${IC.check}</button>${dl}</div>${feelRow(d, k, j)}`;
+        <button class="chk" data-act="chk" aria-label="Set ${j + 1}${dm ? " and its drop" : ""} done" aria-pressed="${!!st.ok}">${IC.check}</button>${dl}</div>${feelRow(d, k, j)}${snRow(d, k, j)}`;
       }
     }
     const lastX = nx ? arr[n - 1] : null;
@@ -21655,7 +21771,7 @@ service cloud.firestore {
     ${painHTML}
     ${swapHTML}
     <div class="ex-a">${ex.cue ? `<details class="more"><summary>Form tip</summary><div class="mb"><p>${ex.cue}</p></div></details>` : ""}
-      <span class="acts">${!ex.travel && !ex.injS && S.swapEdit !== d + ":" + it.i ? `<button class="linkb swapb" data-act="swapui" data-v="${it.i}"><svg class="i" viewBox="0 0 24 24"><path d="M4 8.5h13.5M14 5l3.5 3.5L14 12"/><path d="M20 15.5H6.5M10 12l-3.5 3.5L10 19"/></svg>Swap</button>` : ""}${xmenu([!note && S.noteEdit !== ex.id && ["note", ex.id, "Add a note", XI.note], !ex.chk && !pn && S.painEdit !== k && ["pain", k, "Flag pain", XI.pain], ok < n && pos < p.length - 1 && ["later", it.i, "Do it later", XI.later], ok === 0 && ["skip", it.i, "Skip today", XI.skip]])}</span></div>
+      <span class="acts">${!ex.travel && !ex.injS && S.swapEdit !== d + ":" + it.i ? `<button class="linkb swapb" data-act="swapui" data-v="${it.i}"><svg class="i" viewBox="0 0 24 24"><path d="M4 8.5h13.5M14 5l3.5 3.5L14 12"/><path d="M20 15.5H6.5M10 12l-3.5 3.5L10 19"/></svg>Swap</button>` : ""}${xmenu([!note && S.noteEdit !== ex.id && ["note", ex.id, "Add a note", XI.note], ["snote", `${k}|${Math.max(0, ok - 1)}`, "Note on a set", XI.note], !ex.chk && !pn && S.painEdit !== k && ["pain", k, "Flag pain", XI.pain], ok < n && pos < p.length - 1 && ["later", it.i, "Do it later", XI.later], ok === 0 && ["skip", it.i, "Skip today", XI.skip]])}</span></div>
   </article>`;
   }
   // small line under the exercise name: why this exercise or these numbers today
@@ -24985,6 +25101,7 @@ service cloud.firestore {
     scrim.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
   })();
   function closeSheet(thrown) {
+    if (S.sn) snClosed();
     S.guide = false;
     S.pe = null;
     S.bf = null;
@@ -25644,6 +25761,14 @@ service cloud.firestore {
           el.focus();
         }
       }, 60);
+      return;
+    }
+    if (a === "snote") {
+      const [k, i] = b.dataset.v.split("|");
+      return snSheet(k, +i);
+    }
+    if (a === "snset") {
+      if (S.sn) snSheet(S.sn.k, +b.dataset.v);
       return;
     }
     if (a === "notedone") {
@@ -27477,7 +27602,7 @@ service cloud.firestore {
     return (
       !!doc &&
       d <= today() &&
-      !!(doc.start || doc.done || Object.keys(doc.wu || {}).length || Object.values(doc.ex || {}).some((a) => (a || []).some(setHas)))
+      !!(doc.start || doc.done || Object.keys(doc.wu || {}).length || Object.values(doc.ex || {}).some((a) => (a || []).some((q) => setHas(q) || (q && q.n))))
     );
   };
   const restartTxt = (d) => `${d === wkDay() ? "Restart" : "Clear this"} ${wkOf(d).light ? "session" : "workout"}`;

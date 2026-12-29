@@ -19006,6 +19006,222 @@ html .fxv .fx-go.chk {
   transform: translateX(16px);
 }
 
+/* a note on one set */
+.snote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb,var(--c) 14%,transparent);
+  font-size: 15px;
+  line-height: 1.35;
+  text-align: left;
+  color: var(--fg);
+}
+
+.snote.old {
+  background: color-mix(in srgb,var(--fg) 6%,transparent);
+}
+
+.snote svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-top: 2.5px;
+  color: var(--muted);
+}
+
+.snote span {
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.snote b {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.fx-top .snote {
+  width: fit-content;
+  max-width: 100%;
+  margin: 14px auto 0;
+  font-size: 16px;
+}
+
+.fxe .snote {
+  grid-column: 2/-1;
+}
+
+.fx-bn {
+  display: grid;
+  grid-template-columns: 44px minmax(0,1fr) 44px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.fx-top .fx-bn .fx-bx {
+  grid-column: 2;
+  flex-wrap: wrap;
+  margin-top: 0;
+}
+
+.fx-bn>* {
+  grid-row: 1;
+}
+
+.fx-bn .fx-ss {
+  grid-column: 1;
+  width: 44px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: color-mix(in srgb,var(--fg) 8%,transparent);
+  color: var(--muted);
+}
+
+.fx-bn .fx-ss[aria-checked=true] {
+  background: color-mix(in srgb,var(--c) 32%,var(--surface));
+  color: var(--fg);
+}
+
+/* a note takes its room from the numbers, never from the Done button */
+.fx-mid:has(.fx-top .snote) {
+  gap: 12px;
+}
+
+.fx-mid:has(.fx-top .snote) .fx-sts {
+  gap: calc(20*var(--u));
+}
+
+.fx-mid:has(.fx-top .snote) .fx-num:not(.long) {
+  font-size: calc(108*var(--u));
+}
+
+.fx-top.tight .snote span {
+  -webkit-line-clamp: 1;
+}
+
+.fx-nb {
+  grid-column: 3;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.fx-nb svg {
+  width: 22px;
+  height: 22px;
+}
+
+.fx-two.n3 {
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 10px;
+}
+
+.fx-two .fx-g:has(svg) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.fx-two .fx-g svg {
+  width: 18px;
+  height: 18px;
+}
+
+.fx-two .fx-g.has {
+  box-shadow: inset 0 0 0 2px var(--c);
+}
+
+.fxe-nb {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+}
+
+.fxe-nb svg {
+  width: 17px;
+  height: 17px;
+}
+
+.sheet .sn-h {
+  margin: 0;
+}
+
+.sn-x {
+  margin: 2px 0 0;
+  font-size: 16px;
+}
+
+.sn-s {
+  display: flex;
+  gap: 8px;
+}
+
+.sn-s button {
+  position: relative;
+  flex: 1;
+  max-width: 72px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.sn-s button[aria-pressed=true] {
+  background: var(--c);
+  color: var(--on-c);
+}
+
+.sn-s i {
+  position: absolute;
+  top: 7px;
+  right: 9px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.sn-i {
+  display: block;
+  width: 100%;
+  padding: 13px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.4;
+  resize: none;
+  outline: 0;
+}
+
+.sn-i:focus {
+  border-color: var(--c);
+}
+
+.sn-p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
 /* going back to change a set */
 .fx-h.bk {
   justify-content: flex-start;
@@ -19648,6 +19864,27 @@ html .fxv .fx-go.chk {
     display: none;
   }
 
+  .fx-bn {
+    margin-top: 6px;
+  }
+
+  .fx-nb {
+    height: 36px;
+  }
+
+  .fx-top .snote {
+    margin-top: 6px;
+    padding: 5px 10px;
+  }
+
+  .fx-mid:has(.fx-top .snote) {
+    gap: 8px;
+  }
+
+  .fx-top .snote span {
+    -webkit-line-clamp: 1;
+  }
+
   .m-before {
     --used:calc(482px + 52px*var(--in,0));
   }
@@ -19762,6 +19999,38 @@ html .fxv .fx-go.chk {
   .fx-mid:has(.fx-ss.wide) {
     gap: 7px;
     padding-top: 12px;
+  }
+
+  .fx-bn {
+    margin-top: 0;
+  }
+
+  .fx-nb,
+  .fx-bn .fx-ss {
+    height: 32px;
+  }
+
+  .fx-top .snote {
+    margin-top: 2px;
+    padding: 3px 10px;
+    font-size: 15px;
+  }
+
+  .fx-mid:has(.fx-top .snote) {
+    gap: 6px;
+    padding-top: 10px;
+  }
+
+  .fx-mid:has(.fx-top .snote) .fx-sts {
+    gap: 6px;
+  }
+
+  .fx-mid:has(.fx-top .snote) .fx-num:not(.long) {
+    font-size: 56px;
+  }
+
+  .fx-mid:has(.fx-top .snote) .fx-go {
+    height: 58px;
   }
 
   .fx-top .fx-ss.wide {
