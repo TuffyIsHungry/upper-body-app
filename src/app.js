@@ -1250,7 +1250,7 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
         delete v.bw;
       }
     }
-    for (const k of ["start", "end", "last", "pz", "pms"]) {
+    for (const k of ["start", "end", "last", "pz", "pms", "rs"]) {
       if (k in v && !(typeof v[k] == "number" && isFinite(v[k]))) {
         delete v[k];
       }
@@ -1260,8 +1260,17 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
   // a set with anything in it (ticked, or a weight / reps typed)
   const setHas = (q) =>
     !!q && typeof q === "object" && (!!q.ok || q.w != null || q.r != null || q.t != null || q.t2 != null);
-  // Everything in B that A doesn't have is added to A; where both have something, A's stays. Nothing of A is ever removed.
-  function addMerge(id, A, B) {
+  // what belongs to the workout itself in a day's data: gone when you restart it. The rest (sleep, weight, food, Express...) stays
+  const WK_PARTS = "ex done start end last pms pz wu xs order skip keep swap drop feel fa cz plw pain rate qd".split(" ");
+  function dropWork(v) {
+    for (const k of WK_PARTS) delete v[k];
+    v.ex = {};
+    v.done = false;
+    return v;
+  }
+  // Everything in B that A doesn't have is added to A; where both have something, A's stays. Nothing of A is ever removed,
+  // except a workout you restarted: `rs` = when, and copies saved before that don't bring it back (unless you ask: back)
+  function addMerge(id, A, B, back) {
     const cp = (x) => JSON.parse(JSON.stringify(x)),
       isO = (x) => !!x && typeof x === "object" && !Array.isArray(x);
     if (!isO(A)) return isO(B) ? cp(B) : A;
@@ -1275,7 +1284,12 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
       fill(R, B);
       return R;
     }
-    const done = { ex: 1, food: 1, xs: 1, done: 1, _t: 1, sleep: 1 };
+    if (!back) {
+      if (R.rs > (+B._t || 0)) B = dropWork(cp(B));
+      else if (B.rs > (+A._t || 0)) dropWork(R);
+      if (B.rs > (R.rs || 0)) R.rs = B.rs;
+    }
+    const done = { ex: 1, food: 1, xs: 1, done: 1, _t: 1, sleep: 1, rs: 1 };
     if (isO(B.ex)) {
       if (!isO(R.ex)) R.ex = {};
       for (const k in B.ex) {
@@ -1314,12 +1328,12 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
     return R;
   }
   // what a merge would bring back, in words people understand
-  function addCount(docs, from) {
+  function addCount(docs, from, back) {
     const c = { days: 0, sets: 0, nights: 0, weights: 0, meals: 0, dates: [] };
     for (const id in from) {
       if (!/^d\d{4}-\d\d-\d\d$/.test(id)) continue;
       const a = docs[id],
-        m = addMerge(id, a, from[id]),
+        m = addMerge(id, a, from[id], back),
         had = (a && a.ex) || {};
       let any = false;
       const sets = Object.keys(m.ex || {}).reduce(
@@ -4320,7 +4334,11 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
     const cur = curDigest().dc,
       t = today(),
       out = [];
-    for (const d in (e && e.dc) || {}) if ((all || d < t) && e.dc[d] > (cur[d] || 0)) out.push(d);
+    for (const d in (e && e.dc) || {}) {
+      if (!(all || d < t) || !(e.dc[d] > (cur[d] || 0))) continue;
+      if (!all && (dayDoc(d) || {}).rs > e.t) continue; // you restarted that workout since: nothing is missing
+      out.push(d);
+    }
     return out.sort();
   }
   const bkOn = () => !window.claude && !!(FB.user && fbMods && fbMods.auth.currentUser) && S.mode === "cloud";
@@ -4555,7 +4573,7 @@ service cloud.firestore {
         id: "l:" + k,
         t: +k.slice(4),
         title: whenLabel(+k.slice(4)),
-        sub: "Before your account changed something",
+        sub: "Before an account update or a restart",
         load: async () => JSON.parse((await idbGet(k)) || "{}").docs || {},
       });
     for (const [k, sub] of [
@@ -4572,11 +4590,11 @@ service cloud.firestore {
   }
   const DS = { phone: null, showPhone: false, open: null, x: null, rec: null, now: "" };
   const dayWords = (c) => (c.days ? "The whole day: " : "") + (addWords({ ...c, days: 0 }) || "workout done");
-  function dsDiff(docs) {
+  function dsDiff(docs, back) {
     const out = [];
     for (const id in docs) {
       if (!/^d\d{4}-\d\d-\d\d$/.test(id)) continue;
-      const c = addCount(S.docs, { [id]: docs[id] });
+      const c = addCount(S.docs, { [id]: docs[id] }, back);
       if (c.total) out.push({ d: id.slice(1), c, on: true });
     }
     return out.sort((a, b) => (a.d < b.d ? 1 : -1));
@@ -4791,14 +4809,14 @@ service cloud.firestore {
       if (dsShown()) openData(true);
     } catch (e) {}
   }
-  async function dsApply(docs, why) {
+  async function dsApply(docs, why, back) {
     const inc = cleanAll(JSON.parse(JSON.stringify(docs || {}))),
-      c = addCount(S.docs, inc);
+      c = addCount(S.docs, inc, back);
     if (!c.total) return c;
     await idbSnap(why);
     for (const id in inc) {
       if (!/^d\d{4}-\d\d-\d\d$/.test(id)) continue;
-      const m = addMerge(id, S.docs[id], inc[id]);
+      const m = addMerge(id, S.docs[id], inc[id], back);
       if (stableStr(m) !== stableStr(S.docs[id])) {
         S.docs[id] = m;
         touch(id);
@@ -4878,7 +4896,7 @@ service cloud.firestore {
       try {
         const docs = cleanAll(await x.load());
         if (DS.open !== id) return;
-        DS.x = { id, st: "ready", docs, days: dsDiff(docs) };
+        DS.x = { id, st: "ready", docs, days: dsDiff(docs, true) };
       } catch (e) {
         if (DS.open === id) DS.x = { id, st: "err" };
       }
@@ -4894,7 +4912,7 @@ service cloud.firestore {
       if (!X || !X.days) return;
       const pick = {};
       for (const q of X.days) if (q.on) pick["d" + q.d] = X.docs["d" + q.d];
-      const got = await dsApply(pick, "restore " + X.id);
+      const got = await dsApply(pick, "restore " + X.id, true);
       DS.x = { id: X.id, st: "done", got };
       if (X.id.startsWith("c:") && !bkMore((BK.idx || []).find((e) => "c:" + e.id === X.id) || {}).length)
         await bkPin(X.id.slice(2), false);
@@ -16905,14 +16923,15 @@ service cloud.firestore {
       const isT = t === today();
       const top = `${sickDayCard(t)}${injCard(t)}${isT ? yrToday() : ""}${isT && MQ.matches && motionPref() === "system" ? motionNote() : ""}`;
       a.innerHTML = `<div class="grab"></div><div class="dayopts dayfx"><h2>${isT ? "Your day" : fShort(t)}</h2>${top}${isT ? `${tlStats(t)}${sickNow() && !isDone(t) ? "" : coachCard()}` : ""}
-        ${e.rest ? "" : `<h3>${escH(e.name)}</h3>${modeBar(t)}<div class="fx-mg">${injOn(t) ? "" : `<button class="fx-g" data-act="injopen">Injury</button>`}<button class="fx-g" data-act="vs" data-v="1">Versus</button>${S.full ? "" : `<button class="fx-g wide" data-act="fxfull">All the details${IC.right}</button>`}</div>`}
+        ${e.rest ? "" : `<h3>${escH(e.name)}</h3>${modeBar(t)}<div class="fx-mg">${injOn(t) ? "" : `<button class="fx-g" data-act="injopen">Injury</button>`}<button class="fx-g" data-act="vs" data-v="1">Versus</button>${S.full ? "" : `<button class="fx-g wide" data-act="fxfull">All the details${IC.right}</button>`}${restartBtn(t)}</div>`}
         ${e.rest && !S.full ? `<button class="fx-g wide" data-act="fxfull" style="margin-top:16px">All the details${IC.right}</button>` : ""}
         <button class="linkb" data-act="close">Close</button></div>`;
       if (!n) showSheet();
       return;
     }
     a.innerHTML = `<div class="grab"></div><div class="dayopts"><h2 class="sec-t" style="margin-bottom:4px">${e.name} \xB7 ${fShort(t)}</h2><p class="small muted" style="margin-bottom:14px">${e.light ? e.tip : s.note}</p>${modeBar(t)}
-    <button class="btn ghost" data-act="close" style="margin-top:16px">Done</button></div>`;
+    ${restartBtn(t) ? `<button class="btn ghost" data-act="wkreset" style="margin-top:16px">${restartTxt(t)}</button>` : ""}
+    <button class="btn ghost" data-act="close" style="margin-top:${restartBtn(t) ? 10 : 16}px">Done</button></div>`;
     if (!n) {
       showSheet();
     }
@@ -17638,7 +17657,7 @@ service cloud.firestore {
       : "";
     e.classList.remove("full");
     e.style.setProperty("--c", TYPES[wkOf(d).type]);
-    e.innerHTML = `<div class="grab"></div><div class="fx-menu">${ask}${it ? `<h2 class="sec-t">${fxName(it)}</h2>` : ""}<div class="fx-mg">${wu ? B("warm", "Show the warm-up") : ""}${it ? B("demo", "How to do it") + B("swap", "Swap") + B("later", "Do it later") + B("skip", "Skip it") : ""}${any ? B("undo", "Undo last set") : ""}${it ? B("xset", "Add a set") : ""}<button class="fx-g" data-act="vs" data-v="1">Versus</button>${B(st === "run" ? "pause" : "go", st === "run" ? "Pause" : "Resume")}${B("fin", "Finish workout")}<button class="fx-g" data-act="fxfull">All the details</button><button class="fx-g" data-act="sheet">Settings</button></div><button class="linkb" data-act="close">Close</button></div>`;
+    e.innerHTML = `<div class="grab"></div><div class="fx-menu">${ask}${it ? `<h2 class="sec-t">${fxName(it)}</h2>` : ""}<div class="fx-mg">${wu ? B("warm", "Show the warm-up") : ""}${it ? B("demo", "How to do it") + B("swap", "Swap") + B("later", "Do it later") + B("skip", "Skip it") : ""}${any ? B("undo", "Undo last set") : ""}${it ? B("xset", "Add a set") : ""}<button class="fx-g" data-act="vs" data-v="1">Versus</button>${B(st === "run" ? "pause" : "go", st === "run" ? "Pause" : "Resume")}${B("fin", "Finish workout")}<button class="fx-g" data-act="fxfull">All the details</button><button class="fx-g" data-act="sheet">Settings</button>${restartBtn(d, !!it === any)}</div><button class="linkb" data-act="close">Close</button></div>`;
     showSheet();
   }
 
@@ -19484,9 +19503,20 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-28c";
+  const APP_VER = "2026-12-29a";
 
   const NEWS = [
+    {
+      v: "2026-12-29a",
+      d: "29 Dec",
+      items: [
+        [
+          "var(--pull)",
+          "Restart a workout",
+          "Started by mistake, or just to show someone? In the \"...\" menu, Restart workout puts the day back to zero: sets, clock and changes. Your sleep, weight and food stay, and Undo brings it all back.",
+        ],
+      ],
+    },
     {
       v: "2026-12-28c",
       d: "28 Dec",
@@ -20938,14 +20968,15 @@ service cloud.firestore {
   }
   function finBtn(d) {
     const wk = wkOf(d),
-      col = TYPES[wk.type];
+      col = TYPES[wk.type],
+      rs = hasWork(d) ? `<button class="linkb rs-l" data-act="wkreset">${restartTxt(d)}</button>` : "";
     if (isDone(d))
       return (
         rateCard(d) +
         `<button class="btn ghost" data-act="fin" style="--c:${col}"><span class="done-note">${IC.ok} ${wk.light ? "Core session" : "Workout"} complete</span></button>
-    <p class="small muted" style="text-align:center;margin-top:6px">Tap an exercise above to change its sets · tap here to reopen the workout</p>`
+    <p class="small muted" style="text-align:center;margin-top:6px">Tap an exercise above to change its sets · tap here to reopen the workout</p>${rs}`
       );
-    return `<button class="btn" data-act="fin" style="--c:${col}">${IC.check.replace("<svg", '<svg class="i" style="stroke:currentColor;stroke-width:2.4"')} Finish ${wk.light ? "session" : "workout"}</button>`;
+    return `<button class="btn" data-act="fin" style="--c:${col}">${IC.check.replace("<svg", '<svg class="i" style="stroke:currentColor;stroke-width:2.4"')} Finish ${wk.light ? "session" : "workout"}</button>${rs}`;
   }
   const BARBELL = { bpr: "If you use a barbell", hsq: "Back squat, 20 kg bar", rdl: "20 kg bar" };
   const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
@@ -24312,7 +24343,7 @@ service cloud.firestore {
   }
   let toastT,
     UNDO = null;
-  function toast(m, undo) {
+  function toast(m, undo, ms) {
     const el = $("#toast");
     el.textContent = m;
     UNDO = undo || null;
@@ -24330,7 +24361,7 @@ service cloud.firestore {
         el.classList.remove("show");
         UNDO = null;
       },
-      undo ? 4000 : 2600,
+      ms || (undo ? 4000 : 2600),
     );
   }
 
@@ -25795,13 +25826,13 @@ service cloud.firestore {
           inc[k] = c;
         }
       }
-      const cnt = addCount(S.docs, inc);
+      const cnt = addCount(S.docs, inc, true);
       idbSnap("import");
       for (const k in inc) {
         if (k === "settings" && S.docs.settings) {
           continue;
         }
-        const m = addMerge(k, S.docs[k], inc[k]);
+        const m = addMerge(k, S.docs[k], inc[k], true);
         if (stableStr(m) !== stableStr(S.docs[k])) {
           S.docs[k] = m;
           touch(k);
@@ -26135,6 +26166,12 @@ service cloud.firestore {
     }
     if (a === "fin") {
       return toggleFinish();
+    }
+    if (a === "wkreset") {
+      return openRestart();
+    }
+    if (a === "wkresetgo") {
+      return restartDay(b.dataset.d);
     }
     if (a === "meal" || a === "habit") {
       return toggleFood(a, b);
@@ -27434,6 +27471,100 @@ service cloud.firestore {
     if (doc.done) celebrate();
     refreshToday();
   }
+  /* ---- restart a workout: back to how the day was before you started it ---- */
+  const hasWork = (d) => {
+    const doc = dayDoc(d);
+    return (
+      !!doc &&
+      d <= today() &&
+      !!(doc.start || doc.done || Object.keys(doc.wu || {}).length || Object.values(doc.ex || {}).some((a) => (a || []).some(setHas)))
+    );
+  };
+  const restartTxt = (d) => `${d === wkDay() ? "Restart" : "Clear this"} ${wkOf(d).light ? "session" : "workout"}`;
+  const restartBtn = (d, half) =>
+    !wkOf(d).rest && hasWork(d) ? `<button class="fx-g${half ? "" : " wide"}" data-act="wkreset">${restartTxt(d)}</button>` : "";
+
+  // asks first when there are sets to lose, in the same sheet as the menu you came from
+  function openRestart() {
+    const d = S.sel;
+    if (!hasWork(d)) return;
+    const n = Object.values(dayDoc(d).ex || {}).reduce((x, a) => x + (a || []).filter((q) => q && q.ok).length, 0);
+    if (!n && !isDone(d)) return restartDay(d);
+    const now = d === wkDay();
+    const e = $("#sheet");
+    e.classList.remove("full");
+    e.style.setProperty("--c", TYPES[wkOf(d).type]);
+    e.innerHTML = `<div class="grab"></div><h2 class="sec-t">${restartTxt(d)}?</h2>
+      <p class="rs-p">${now ? "" : `<b>${fShort(d)}, ${escH(wkOf(d).name)}.</b> `}${n ? `${n === 1 ? "The set" : `The ${n} sets`} you ticked, the clock` : "The clock"} and ${now ? "today's" : "that day's"} changes to the exercises go away${now ? ", and you start from zero" : ""}.</p>
+      <p class="rs-p muted">Your sleep, weight and food stay. So do your other days.</p>
+      <div class="bwq-b"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" data-act="wkresetgo" data-d="${d}">${restartTxt(d)}</button></div>`;
+    if (!e.classList.contains("show")) showSheet();
+  }
+
+  // the screen forgets where you were in the workout
+  function restartScreen() {
+    for (const k of ["fxEnd", "fxEd", "fxK", "fxR", "fxWs", "lastTick", "askW", "holdEdit"]) S[k] = null;
+    S.fxTap = false;
+    S.edit = false;
+    S.open.clear();
+    endTimer();
+    render(false);
+    scrollTo(0, 0);
+    syncStw();
+  }
+
+  function restartDay(d) {
+    const id = "d" + d;
+    const was = JSON.stringify(S.docs[id]);
+    const local = ["aub.troph", "aub.pw", "aub.fxwu"].map((k) => [k, lsGet(k)]);
+    const got = trophies().filter((t) => t.got).map((t) => t.id);
+    if ($("#sheet").classList.contains("show")) closeSheet();
+    HT = null; // a hold that is running isn't a set any more
+    clearInterval(HTI);
+    idbSnap("restart workout"); // Settings > Your data can bring it back, also after Undo is gone
+    const doc = S.docs[id];
+    const qd = doc.qd;
+    dropWork(doc);
+    doc.rs = Math.max(Date.now(), (doc._t || 0) + 1); // newer than every copy that still has the sets
+    dataChanged();
+    // a quest you finished without the workout (protein) stays won
+    const q = qd && d === today() ? questFor(d) : null;
+    if (q && q.id === qd && q.done) doc.qd = qd;
+    touch(id);
+    // trophies and the perfect week it gave can be won again
+    try {
+      const s = JSON.parse(lsGet("aub.troph") || "{}");
+      const still = new Set(trophies().filter((t) => t.got).map((t) => t.id));
+      for (const t of got) if (!still.has(t)) delete s[t];
+      lsSet("aub.troph", JSON.stringify(s));
+      if (!perfectNow() && lsGet("aub.pw") === mondayOf(today())) localStorage.removeItem("aub.pw");
+      localStorage.removeItem("aub.fxwu");
+    } catch (e) {}
+    checkLevel(); // the level follows, down too, so it can come up again
+    restartScreen();
+    toast(
+      d === wkDay() ? "Back to the start" : "Workout cleared",
+      () => {
+        for (const [k, v] of local) if (v != null) lsSet(k, v);
+        const now = S.docs[id] || {};
+        const old = JSON.parse(was);
+        // only the workout comes back: what you logged since (food, weight) stays
+        for (const k of WK_PARTS) {
+          if (k in old) now[k] = old[k];
+          else delete now[k];
+        }
+        if (old.rs) now.rs = old.rs;
+        else delete now.rs;
+        S.docs[id] = now;
+        touch(id);
+        checkLevel();
+        restartScreen();
+        toast("Your workout is back");
+      },
+      8000,
+    );
+  }
+
   function toggleFood(a, b) {
     const t = today(),
       doc = ensureDay(t);
