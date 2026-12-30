@@ -15,6 +15,7 @@
  *   feel* ..................... weak / normal / strong: how you felt, and what counts for next time
  *   vFocus, fx* ............... focus mode: the simple workout screen
  *   SWP_* ..................... swap an exercise
+ *   xpRow, xpOpen ............. the lists of exercises, and the preview of one before you choose it
  *   PN_* ...................... "rest is over" push notification
  *   gar* ...................... Garmin sleep sync
  *   xpParts, levelOf, trophies  points, levels, trophies, physique
@@ -3850,7 +3851,7 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
       .map(([g, id, n]) => {
         const on = have.has(id),
           k = plKind(id);
-        return `<button class="pl-r${on ? " on" : ""}" data-act="pelibpick" data-v="${id}"><span class="pl-t"><b>${escH(n)}</b><small>${escH(g)}${k ? " · " + k : ""}</small></span><span class="pl-a" aria-hidden="true">${on ? IC.check : "+"}</span></button>`;
+        return xpRow(id, "pelibpick", `${escH(g)}${k ? " · " + k : ""}`, on, on ? IC.check : "+");
       })
       .join("");
   }
@@ -3880,7 +3881,7 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
     sh.innerHTML =
       head +
       `<h2 class="g-title">${L.i == null ? `Add to ${escH(peName(L.k))}` : "Change exercise"}</h2>
-    <p class="g-lead">${L.i == null ? "Tap as many as you like. Tap again to take one out." : `Instead of ${escH(exInfo(peEx(d)[L.i].id).n)}. Sets and reps stay.`}</p>
+    <p class="g-lead">${L.i == null ? "Tap as many as you like. Tap again to take one out." : `Instead of ${escH(exInfo(peEx(d)[L.i].id).n)}. Sets and reps stay.`} ${XP_HINT()}</p>
     <div class="pl-s"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><input class="in" data-pe="q" type="search" value="${escH(L.q)}" placeholder="Search exercises" aria-label="Search exercises" autocomplete="off"></div>
     <div class="pl-ch">${["", ...LIBG()].map((g) => `<button class="pl-c${L.g === g ? " on" : ""}" data-act="pelibg" data-v="${escH(g)}" aria-pressed="${L.g === g}">${g ? escH(g) : "All"}</button>`).join("")}</div>
     <div class="pl-l" id="pl-l">${plRows()}</div>
@@ -8073,7 +8074,7 @@ service cloud.firestore {
     }
   }
   function figLoop(now) {
-    const s = document.querySelector("#sheet.show svg.fig.big");
+    const s = document.querySelector("#pv.show svg.fig.big") || document.querySelector("#sheet.show svg.fig.big");
     if (!s || REDUCED) {
       figRAF = 0;
       return;
@@ -10472,7 +10473,7 @@ service cloud.firestore {
     return `<div class="vs-xh"><h2>Exercise</h2><button data-act="vsxall"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>All exercises</button></div>
 <div class="vs-xs${SET().ui.figs ? "" : " nofig"}" style="--c:${TYPES[wkOf(S.sel).type] || "var(--pull)"}" role="group" aria-label="Exercise">${R.map(
       (x) =>
-        `<button class="vs-pk" data-act="vsx" data-v="${escH(x.id)}" aria-pressed="${x.id === L.id}">${vsXFig(x.id)}<b>${escH(VS_XN[x.id] || liftName(x.id, x.ex))}</b></button>`,
+        `<span class="xp-w"><button class="vs-pk" data-act="vsx" data-v="${escH(x.id)}" aria-pressed="${x.id === L.id}">${vsXFig(x.id)}<b>${escH(VS_XN[x.id] || liftName(x.id, x.ex))}</b></button>${vsXFig(x.id) ? `<button class="xp-c" data-act="xpv" data-v="${escH(x.id)}" aria-label="See how ${escH(exInfo(x.id).n)} works">${XP_PLAY}</button>` : ""}</span>`,
     ).join("")}</div>`;
   }
   // brings the picked exercise into view, sideways only
@@ -10480,7 +10481,7 @@ service cloud.firestore {
     const r = $(".vs-xs");
     const e = r && r.querySelector('[aria-pressed="true"]');
     if (!e) return;
-    const a = e.offsetLeft - r.offsetLeft;
+    const a = e.parentElement.offsetLeft;
     if (a < r.scrollLeft + 16 || a + e.offsetWidth > r.scrollLeft + r.clientWidth - 16) r.scrollLeft = a - (r.clientWidth - e.offsetWidth) / 2;
   }
   function vsXPick(id) {
@@ -10501,8 +10502,7 @@ service cloud.firestore {
     const cur = vsLift().id;
     const { O, own } = vsLifts();
     const words = st.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const row = (id, g) =>
-      `<button class="pl-r${id === cur ? " on" : ""}" data-act="vsxpick" data-v="${escH(id)}" aria-pressed="${id === cur}">${vsXFig(id)}<span class="pl-t"><b>${escH(exInfo(id).n)}</b><small>${escH(g)}</small></span>${id === cur ? `<span class="pl-a" aria-hidden="true">${IC.check}</span>` : ""}</button>`;
+    const row = (id, g) => xpRow(id, "vsxpick", escH(g), id === cur, id === cur ? IC.check : null);
     const box = (t, L) => (L.length ? `<h3 class="vs-xt">${t}</h3><div class="pl-l">${L.map((x) => row(...x)).join("")}</div>` : "");
     const lib = libList()
       .map(([g, ids]) => [g, ids.filter(vsLiftOk).map((id) => [id, g])])
@@ -10540,7 +10540,7 @@ service cloud.firestore {
     e.classList.add("full");
     e.style.setProperty("--c", TYPES[wkOf(S.sel).type] || "var(--pull)");
     e.innerHTML = `<div class="grab" style="margin-top:8px"></div><div class="sheet-h swp-sh"><span class="lbl">Fun mode</span><button class="linkb" data-act="close">Cancel</button></div>
-<h2 class="g-title">What are you doing?</h2>
+<h2 class="g-title">What are you doing?</h2><p class="g-lead">${XP_HINT()}</p>
 <div class="pl-s vs-xq"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><input class="in" data-vsxq type="search" placeholder="Bench, curl, legs…" aria-label="Search exercises" autocomplete="off" enterkeyhint="search"></div>
 <div class="pl-ch" id="vsx-ch"></div>
 <div id="vsx-l"></div>`;
@@ -16006,10 +16006,81 @@ service cloud.firestore {
       ? all
           .map(([id, n, g, tag]) => {
             const on = id === st.sel;
-            return `<button class="pl-r${on ? " on" : ""}" data-act="swppick" data-v="${id}" aria-pressed="${on}"><span class="pl-t"><b>${escH(n)}</b><small>${escH(g)}${tag ? ` \xB7 <span class="${tag === "Suggested" ? "swp-tag" : ""}">${tag}</span>` : ""}</small></span><span class="pl-a" aria-hidden="true">${on ? IC.check : ""}</span></button>`;
+            return xpRow(id, "swppick", `${escH(g)}${tag ? ` \xB7 <span class="${tag === "Suggested" ? "swp-tag" : ""}">${tag}</span>` : ""}`, on, on ? IC.check : "");
           })
           .join("")
       : `<p class="pl-none">No exercise matches${q ? ` “${escH(st.q)}”` : ""}.</p>`;
+  }
+
+  /* ================= look at an exercise before you choose it =================
+     Every list where you pick an exercise has its picture on the left: tap the picture and #pv, a second sheet, opens
+     over the list with the moving figure. The list stays as it was underneath (search, scroll, unsaved program).
+     Its big button presses the row's own button, so choosing from here does exactly what a tap on the row does. */
+  const XP_PLAY = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 1.5v7l6-3.5z"/></svg>';
+  const XP_HINT = () => (SET().ui.figs ? "Tap a picture to see how it works." : "Tap the arrow to see how it works.");
+  const xpRow = (id, act, sub, on, mark) =>
+    `<div class="pl-r${on ? " on" : ""}"><button class="xp-t${SET().ui.figs && FIGS[id] ? "" : " nofig"}" data-act="xpv" data-v="${escH(id)}" aria-label="See how ${escH(exInfo(id).n)} works">${SET().ui.figs ? figSVG(id) : ""}<i>${XP_PLAY}</i></button><button class="pl-m" data-act="${act}" data-v="${escH(id)}" aria-pressed="${!!on}"><span class="pl-t"><b>${escH(exInfo(id).n)}</b><small>${sub}</small></span>${mark == null ? "" : `<span class="pl-a" aria-hidden="true">${mark}</span>`}</button></div>`;
+
+  function xpOpen(b) {
+    const id = b.dataset.v;
+    const sh = $("#pv");
+    // the button that chooses it, next to the picture
+    const pick = b.parentElement.querySelector("[data-act]:not([data-act=xpv])");
+    if (!sh || !pick) return;
+    const a = pick.dataset.act;
+    S.xp = { a, v: pick.dataset.v };
+    const f = exInfo(id);
+    const L = libDef(id);
+    const on = pick.getAttribute("aria-pressed") === "true";
+    const Z = L.chk ? null : lastBefore(id, addD(today(), 1));
+    const go =
+      a === "pelibpick"
+        ? S.pe && S.pe.lib && S.pe.lib.i != null
+          ? "Use this one"
+          : on
+            ? "Take it out"
+            : `Add to ${escH(peName(S.pe.lib.k))}`
+        : a === "plfix"
+          ? "Swap for 4 weeks"
+          : a === "swppick"
+            ? focusOn()
+              ? S.sel === today()
+                ? "Do it today instead"
+                : "Do it this day instead"
+              : "Choose this one"
+            : on
+              ? ""
+              : "Choose this one";
+    const act = document.activeElement;
+    if (act && act.blur) act.blur(); // the keyboard of the search goes away
+    sh.style.setProperty("--c", $("#sheet").classList.contains("show") ? $("#sheet").style.getPropertyValue("--c") : TYPES[wkOf(S.sel).type] || "var(--pull)");
+    sh.setAttribute("aria-label", f.n);
+    sh.innerHTML = `<div class="grab"></div>${FIGS[id] ? demoFig(id) : ""}
+    <h2 style="text-wrap:balance">${escH(f.n)}</h2>
+    <div class="demo-meta"><span class="pill">${escH(SWP_gl(EXM[id]))}</span><span class="pill" style="--c:var(--muted)">${escH(L.r)}${L.per ? " " + escH(L.per) : /\ds?$/.test(L.r) && !/s$/.test(L.r) ? " reps" : ""}</span>${L.bw ? '<span class="pill" style="--c:var(--muted)">Body weight</span>' : ""}</div>
+    ${L.chk ? "" : `<p class="xp-l">${Z ? `Last time (${fDM(Z.date)}): <b class="num">${setsLine(Z.sets.slice(0, 4), L)}</b>` : "You haven't done this one yet."}</p>`}
+    ${demoHow(id)}
+    ${f.cue ? `<div><div class="lbl" style="margin-bottom:4px">Form cue</div><p class="how">${f.cue}</p></div>` : ""}
+    <div class="xp-f">${go ? `<button class="btn" data-act="xpgo">${go}</button>` : ""}<button class="btn ghost" data-act="xpx">Back</button></div>`;
+    demoPlay(sh);
+    sh.scrollTop = 0;
+    sh.classList.add("show");
+    $("#pvs").classList.add("show");
+    lockScroll(true);
+  }
+
+  function xpClose() {
+    S.xp = null;
+    $("#pv").classList.remove("show");
+    $("#pvs").classList.remove("show");
+    lockScroll($("#sheet").classList.contains("show"));
+  }
+
+  function xpGo() {
+    const x = S.xp;
+    xpClose();
+    const b = x && [...document.querySelectorAll(`[data-act="${x.a}"]`)].find((e) => e.dataset.v === x.v);
+    if (b) b.click();
   }
 
   function SWP_fill() {
@@ -16090,7 +16161,7 @@ service cloud.firestore {
     e.classList.add("full");
     e.style.setProperty("--c", TYPES[wkOf(S.sel).type] || "var(--pull)");
     e.innerHTML = `<div class="grab" style="margin-top:8px"></div><div class="sheet-h swp-sh"><span class="lbl">Instead of ${escH(SWP_sn(st.an || ""))}</span><button class="linkb" data-act="close">Cancel</button></div>
-<h2 class="g-title">Choose an exercise</h2><p class="g-lead">${focusOn() ? "Tap one to do it today instead." : "Tap one, then pick Just today or Every time."}</p>
+<h2 class="g-title">Choose an exercise</h2><p class="g-lead">${focusOn() ? "Tap one to do it today instead." : "Tap one, then pick Just today or Every time."} ${XP_HINT()}</p>
 <div class="pl-s"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><input class="in" data-swq type="search" value="${escH(st.q || "")}" placeholder="Search ${cnt} exercises" aria-label="Search exercises" autocomplete="off" enterkeyhint="search"></div>
 <div class="pl-ch" id="swp-ch">${SWP_chips(st)}</div>
 <div class="pl-l" id="swp-l">${SWP_rows(st)}</div>`;
@@ -19528,9 +19599,20 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-29b";
+  const APP_VER = "2026-12-30a";
 
   const NEWS = [
+    {
+      v: "2026-12-30a",
+      d: "30 Dec",
+      items: [
+        [
+          "var(--pull)",
+          "See an exercise before you choose it",
+          "Every list of exercises now has pictures. Tap a picture to watch the movement, read how to do it and see what you lifted last time, then choose it or go back to the list.",
+        ],
+      ],
+    },
     {
       v: "2026-12-29b",
       d: "29 Dec",
@@ -21743,7 +21825,7 @@ service cloud.firestore {
       }
       plHTML = `<div class="pl-note"><svg class="i" viewBox="0 0 24 24"><path d="M6 3.5v5a4 4 0 0 0 8 0v-5"/><path d="M10 12.5v2a4.5 4.5 0 0 0 9 0v-2"/><circle cx="19" cy="10.5" r="2"/></svg>
       <div><span class="lbl">Plateau doctor</span><p>No progress in ${pl.stuck} sessions. ${fx}</p>
-      <div class="pl-b"><button class="btn sm" data-act="plfix" data-v="${k}">${bt}</button><button class="linkb" data-act="plsnooze" data-v="${ex.id}">Not now</button></div></div></div>`;
+      <div class="pl-b"><button class="btn sm" data-act="plfix" data-v="${k}">${bt}</button>${pl.fix !== "reset" && pl.fix !== "reps" ? `<button class="linkb" data-act="xpv" data-v="${pl.sw.id}">See it</button>` : ""}<button class="linkb" data-act="plsnooze" data-v="${ex.id}">Not now</button></div></div></div>`;
     }
     let swapHTML = "";
     if (S.swapEdit === d + ":" + it.i) {
@@ -21948,6 +22030,22 @@ service cloud.firestore {
     card.appendChild(fx);
     setTimeout(() => fx.remove(), 1000);
   }
+  // the moving figure with its controls, the explanation, and the call that starts it (How to do it + the preview)
+  const demoFig = (id) => `<div class="demo-fig">${figSVG(id, true)}</div>
+    <div class="demo-ctl"><span class="phase-l" aria-live="off">Get set</span>
+      <div class="seg"><button data-act="dslow" aria-pressed="false">Slow-mo</button><button data-act="dpause">Pause</button></div></div>`;
+  const demoHow = (id) =>
+    FIGS[id]
+      ? `<div><div class="lbl" style="margin-bottom:4px">How to do it</div><p class="how">${FIGS[id].how}</p></div>`
+      : `<p class="how muted">${XINFO[id] && XINFO[id].mine ? "You created this exercise, so it has no animation. Its sets, records and muscle points count like any other." : "No animation for this one yet."}</p>`;
+  function demoPlay(sh) {
+    figScan(sh);
+    const f = $("svg.fig.big", sh);
+    if (!f) return;
+    f._time = 0;
+    f._label = $(".phase-l", sh);
+    startFigLoop();
+  }
   function openDemo(wkKey, i, preview) {
     const wk = PROGRAM[wkKey],
       d = S.sel,
@@ -21960,24 +22058,16 @@ service cloud.firestore {
     $("#sheet").innerHTML = `<div class="grab"></div>
     ${
       F
-        ? `<div class="demo-fig">${figSVG(ex.id, true)}</div>
-    <div class="demo-ctl"><span class="phase-l" id="dphase" aria-live="off">Get set</span>
-      <div class="seg"><button data-act="dslow" aria-pressed="false">Slow-mo</button><button data-act="dpause">Pause</button></div></div>`
+        ? demoFig(ex.id)
         : ""
     }
     <h2 style="text-wrap:balance">${ex.n}</h2>
     <div class="demo-meta"><span class="pill">${ex.m === "Lats" ? "Lats & back" : ex.m}</span><span class="pill" style="--c:var(--muted)">${n} × ${ex.r}${ex.per ? " " + ex.per : ""}</span><span class="pill" style="--c:var(--muted)">${effFor(d, ex)}</span>${ex.rest ? `<span class="pill" style="--c:var(--muted)">rest ${ex.restL}</span>` : ""}</div>
-    ${F ? `<div><div class="lbl" style="margin-bottom:4px">How to do it</div><p class="how">${F.how}</p></div>` : `<p class="how muted">${XINFO[ex.id] && XINFO[ex.id].mine ? "You created this exercise, so it has no animation. Its sets, records and muscle points count like any other." : "No animation for this one yet."}</p>`}
+    ${demoHow(ex.id)}
     ${ex.cue ? `<div><div class="lbl" style="margin-bottom:4px">Form cue</div><p class="how">${ex.cue}</p></div>` : ""}
     <div><div class="lbl" style="margin-bottom:4px">${preview ? "To use it" : ex.alt ? "Swapped" : "Machine taken?"}</div><p class="how">${preview ? "Close this and tap <b>Just today</b> or <b>Every time</b> on the card." : ex.alt ? `You swapped this in for <b>${ex.sw}</b>. Tap <b>Swap</b> on the card to go back.` : ex.sw ? `Tap <b>Swap</b> on the card to switch to <b>${ex.sw}</b>, or choose <b>Do it later</b> in the ••• menu.` : `Choose <b>Do it later</b> in the card’s ••• menu and come back to it at the end.`}</p></div>
     <button class="btn" data-act="close">Got it</button>`;
-    figScan($("#sheet"));
-    const dfig = $("#sheet svg.fig");
-    if (dfig) {
-      dfig._time = 0;
-      dfig._label = $("#dphase");
-      startFigLoop();
-    }
+    demoPlay($("#sheet"));
     $("#sheet").scrollTop = 0;
     showSheet();
   }
@@ -24950,7 +25040,7 @@ service cloud.firestore {
     (e) => {
       if (!document.documentElement.classList.contains("locked") || e.target.closest("input,textarea,select"))
         return;
-      const sh = e.target.closest("#sheet");
+      const sh = e.target.closest(".sheet");
       if (!sh || sh.scrollHeight <= sh.clientHeight + 1) e.preventDefault();
     },
     { passive: false },
@@ -24961,7 +25051,7 @@ service cloud.firestore {
   const unstick = () => {
     const sh = $("#sheet"),
       sc = $("#scrim");
-    if (sh.classList.contains("show")) return;
+    if (sh.classList.contains("show") || S.xp) return;
     if (sc.classList.contains("show")) {
       sc.classList.remove("show");
       logErr("unstick: scrim was left on");
@@ -24996,9 +25086,7 @@ service cloud.firestore {
     $("#scrim").classList.add("show");
     lockScroll(true);
   }
-  (() => {
-    const sh = $("#sheet"),
-      scrim = $("#scrim");
+  function dragSheet(sh, scrim, shut) {
     let dr = null,
       raf = 0;
     const H = () => sh.getBoundingClientRect().height || 500;
@@ -25074,7 +25162,7 @@ service cloud.firestore {
         sh.style.transform = `translate3d(0,${h + 30}px,0)`;
         scrim.style.opacity = "0";
         setTimeout(() => {
-          closeSheet(true);
+          shut();
           sh.style.transition = "none";
           sh.style.transform = "";
           scrim.style.transition = "";
@@ -25099,8 +25187,14 @@ service cloud.firestore {
     sh.addEventListener("touchend", end);
     sh.addEventListener("touchcancel", end);
     scrim.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
-  })();
+  }
+  dragSheet($("#sheet"), $("#scrim"), () => closeSheet(true));
+  dragSheet($("#pv"), $("#pvs"), xpClose);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && S.xp) xpClose();
+  });
   function closeSheet(thrown) {
+    if (S.xp) xpClose();
     if (S.sn) snClosed();
     S.guide = false;
     S.pe = null;
@@ -25562,6 +25656,9 @@ service cloud.firestore {
     if (a === "close") {
       return closeSheet();
     }
+    if (a === "xpv") return xpOpen(b);
+    if (a === "xpx") return xpClose();
+    if (a === "xpgo") return xpGo();
     if (a === "tlnote") {
       S.noteOpen = !S.noteOpen;
       const a = $("#quest");
@@ -26040,7 +26137,7 @@ service cloud.firestore {
       return;
     }
     if (a === "dpause") {
-      const f = $("#sheet svg.fig");
+      const f = $("svg.fig.big", b.closest(".sheet"));
       if (f) {
         f._paused = !f._paused;
         b.textContent = f._paused ? "Play" : "Pause";
@@ -26048,7 +26145,7 @@ service cloud.firestore {
       return;
     }
     if (a === "dslow") {
-      const f = $("#sheet svg.fig");
+      const f = $("svg.fig.big", b.closest(".sheet"));
       if (f) {
         f._speed = f._speed === 0.4 ? 1 : 0.4;
         b.setAttribute("aria-pressed", f._speed === 0.4);
