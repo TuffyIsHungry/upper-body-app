@@ -7263,27 +7263,161 @@ button.pe-n {
   overflow: hidden;
 }
 
+/* a row of a list of exercises: the picture opens the preview, the rest chooses it */
 .pl-r {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: stretch;
   width: 100%;
-  min-height: 52px;
-  padding: 8px 14px;
-  border: 0;
   border-top: 1px solid var(--line);
-  background: none;
-  font: inherit;
-  color: inherit;
-  text-align: left;
 }
 
 .pl-r:first-child {
   border-top: 0;
 }
 
-.pl-r:active {
+.pl-m {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 66px;
+  padding: 8px 14px 8px 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+.pl-m:active {
   background: color-mix(in srgb,var(--fg) 5%,transparent);
+}
+
+.xp-t {
+  --figbg:color-mix(in srgb, var(--c) 9%, var(--surface-2));
+  position: relative;
+  flex: none;
+  align-self: center;
+  width: 80px;
+  padding: 7px 0 7px 12px;
+  border: 0;
+  background: none;
+}
+
+.xp-t .fig {
+  height: 52px;
+  border-radius: 12px;
+  background: var(--figbg);
+  overflow: hidden;
+}
+
+.xp-t:active {
+  transform: scale(.95);
+}
+
+.xp-t i,
+.xp-c {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--fg);
+}
+
+.xp-t i {
+  position: absolute;
+  right: 3px;
+  bottom: 10px;
+  width: 18px;
+  height: 18px;
+}
+
+.xp-t svg:not(.fig),
+.xp-c svg {
+  width: 9px;
+  height: 9px;
+  fill: currentColor;
+}
+
+.xp-t.nofig {
+  width: 56px;
+}
+
+.xp-t.nofig i {
+  position: static;
+  width: 36px;
+  height: 36px;
+  background: var(--figbg);
+}
+
+.xp-t.nofig svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* the preview, over the list */
+#pvs {
+  z-index: 32;
+}
+
+#pv {
+  z-index: 33;
+  max-height: 90vh;
+}
+
+/* a small phone still shows the name under the figure */
+#pv .demo-fig {
+  max-width: min(360px,44vh);
+}
+
+.xp-l {
+  margin: 0;
+  font-size: 15.5px;
+}
+
+.xp-f {
+  position: sticky;
+  bottom: calc(-22px - env(safe-area-inset-bottom,0px));
+  display: flex;
+  gap: 8px;
+  margin: 0 -18px calc(-22px - env(safe-area-inset-bottom,0px));
+  padding: 10px 18px calc(22px + env(safe-area-inset-bottom,0px));
+  background: var(--surface);
+}
+
+.xp-f .btn {
+  flex: 2;
+  width: auto;
+}
+
+.xp-f .ghost {
+  flex: 1;
+}
+
+.xp-w {
+  position: relative;
+  flex: none;
+  display: grid;
+}
+
+/* a small play button on the picture, easy to hit without taking over the tile */
+.xp-c {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.xp-c svg {
+  box-sizing: content-box;
+  padding: 7px;
+  border-radius: 50%;
+  background: var(--surface);
 }
 
 .pl-t {
@@ -20155,10 +20289,6 @@ html {
   background: color-mix(in srgb,var(--fg) 6%,var(--surface));
 }
 
-#swp-l .pl-r {
-  min-height: 56px;
-}
-
 .swp-sh {
   display: flex;
   align-items: flex-start;
@@ -20760,17 +20890,9 @@ html.rm .yrx * {
   min-height: 56px;
   padding: 8px 18px;
 }
-.pl-r .vs-xf {
-  flex: none;
-  width: 60px;
-  height: 50px;
-}
 #vsx-l {
   flex: none;
   min-height: 72vh;
-}
-#vsx-l .pl-r {
-  min-height: 64px;
 }
 #vsx-l .pl-t b {
   font-size: 16px;
