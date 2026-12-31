@@ -2478,7 +2478,8 @@ button.tln-r:active .nm {
 }
 
 .pt.wide,
-.pdet {
+.pdet,
+.pt-w {
   grid-column: 1/-1;
 }
 
@@ -2637,7 +2638,8 @@ button.tln-r:active .nm {
   background: transparent;
 }
 
-.pdet>.card {
+.pdet>.card,
+.pt-w>.card {
   margin: 0;
 }
 
@@ -5791,7 +5793,7 @@ details.more .mb {
   min-width: 0;
 }
 
-.row .rv {
+.row .rec-v {
   font-family: var(--display);
   font-weight: 600;
   font-size: 18px;
@@ -16042,12 +16044,14 @@ html[data-style=track] .cos {
   opacity: .8;
 }
 
-.pdet .trm {
+.pdet .trm,
+.view.enter .pg .trm {
   animation: trmIn .5s cubic-bezier(.3,1.6,.5,1) both;
   animation-delay: calc(var(--j) * 60ms + .12s);
 }
 
-.pdet .trm.got .md {
+.pdet .trm.got .md,
+.view.enter .pg .trm.got .md {
   animation: trmSpin .9s cubic-bezier(.3,1.2,.5,1) both;
   animation-delay: calc(var(--j) * 60ms + .16s);
 }
@@ -24432,5 +24436,312 @@ html.rm .vsx * {
 @media (max-width: 350px) {
   .vsx[data-g="devil"] .vs-pot small {
     display: none;
+  }
+}
+
+/* ---------- Progress: pages and the workout timeline ---------- */
+.pt.go:after {
+  transform: rotate(-45deg);
+}
+.pg-b {
+  margin: -12px 0 -10px;
+}
+.pg-b button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding-right: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.pg-b .i {
+  width: 20px;
+  height: 20px;
+}
+.pg>.card {
+  margin: 0;
+}
+.pg>.card>.sec-t {
+  display: none;
+}
+.tw-m {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+}
+.tw-m:before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 16px;
+  height: 2px;
+  background: color-mix(in srgb,var(--fg) 16%,transparent);
+}
+.tw-m i {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  font: 800 18px/1 var(--display);
+  color: #fff;
+  background: var(--c);
+  box-shadow: 0 0 0 4px var(--surface);
+}
+.tw-m i:only-child {
+  margin: 0 auto 0 0;
+}
+.tw-l {
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  margin: 0 -16px;
+  padding: 24px 16px 4px;
+}
+.tw-l::-webkit-scrollbar {
+  display: none;
+}
+.tw-c {
+  position: relative;
+  flex: none;
+  width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  color: var(--muted);
+}
+.tw-c:last-child {
+  margin-right: auto;
+}
+.tw-c span {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 67px;
+  padding-bottom: 5px;
+  border-bottom: 2px solid color-mix(in srgb,var(--fg) 16%,transparent);
+}
+.tw-c span i {
+  width: 14px;
+  border-radius: 10px;
+  background: var(--c);
+  opacity: .5;
+  transition: width .25s,opacity .25s;
+}
+.tw-c.o span i {
+  width: 6px;
+  height: 6px;
+  background: var(--faint);
+}
+.tw-c small {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1;
+}
+.tw-c b {
+  width: 34px;
+  margin-top: 3px;
+  border-radius: 12px;
+  font: 700 18px/34px var(--display);
+  color: var(--fg);
+  transition: background .2s;
+}
+.tw-c.o b {
+  color: var(--faint);
+}
+.tw-c.on span i {
+  width: 20px;
+  opacity: 1;
+}
+.tw-c.on b {
+  background: var(--c);
+  color: #fff;
+}
+.tw-c em {
+  position: absolute;
+  top: -22px;
+  left: 6px;
+  font: 700 16px/1 var(--display);
+  color: var(--fg);
+}
+.tw-d {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.tw-t {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: center;
+}
+.tw-t div span {
+  font-size: 15px;
+  color: var(--muted);
+}
+.tw-t h2 {
+  margin: 2px 0 0;
+  font: 800 34px/1 var(--display);
+}
+.tw-t button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb,var(--fg) 8%,transparent);
+}
+.tw-t button:disabled {
+  opacity: .3;
+}
+.tw-t .i {
+  width: 20px;
+  height: 20px;
+}
+.tw-k {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  margin: 2px 0 6px;
+}
+.tw-k span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+.tw-k b {
+  font: 700 22px/1.1 var(--display);
+  color: var(--fg);
+}
+.tw-e {
+  display: grid;
+  grid-template-columns: 60px minmax(0,1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 14px;
+  border-radius: var(--r);
+  background: var(--surface);
+  box-shadow: var(--elev);
+  outline: 1px solid var(--edge);
+  outline-offset: -1px;
+}
+.tw-e.nf {
+  grid-template-columns: minmax(0,1fr);
+}
+.tw-f {
+  width: 60px;
+  height: 74px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 14px;
+  background: color-mix(in srgb,var(--c) 14%,transparent);
+}
+.tw-f svg {
+  width: 52px;
+  height: 60px;
+}
+.tw-e header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tw-e h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.tw-pr {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--warn);
+}
+.tw-pr svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.tw-s {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 7px;
+  margin-top: 10px;
+}
+.tw-s span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 2px 8px;
+  border-radius: 12px;
+  background: color-mix(in srgb,var(--c) 15%,transparent);
+}
+.tw-s .pr {
+  box-shadow: inset 0 0 0 1.5px var(--warn);
+}
+.tw-s b {
+  font: 700 21px/1 var(--display);
+  white-space: nowrap;
+}
+.tw-s b svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+  margin: 1px 0 2px;
+}
+.tw-s u {
+  margin-left: 2px;
+  font-size: .65em;
+  text-decoration: none;
+  color: var(--muted);
+}
+.tw-s small {
+  font-size: 13px;
+  line-height: 1.15;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.tw-n {
+  margin: 9px 0 0;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.tw-n b {
+  font-weight: 600;
+  color: var(--fg);
+}
+@media (max-width: 350px) {
+  .tw-e {
+    grid-template-columns: 44px minmax(0,1fr);
+    gap: 10px;
+    padding: 12px;
+  }
+  .tw-f {
+    width: 44px;
+  }
+  .tw-f svg {
+    width: 40px;
+  }
+  .tw-s b {
+    font-size: 19px;
   }
 }
