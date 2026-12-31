@@ -17549,15 +17549,51 @@ service cloud.firestore {
   }
 
   // what's next, for the corner of the rest panel
-  function fxThen(d, it) {
+  function fxThen(d, it, lt) {
     if (!it) return "Last one";
     const j = okSetsOf(dayDoc(d), it.k).length;
     if (!j && !(T && T.hx && T.hx.wu)) return `Then: ${fxName(it)}`;
     const set = `<b>Set ${j + 1} of ${setsFor(d, it.ex, it.k)}</b> · `;
+    if (lt && !it.ex.chk && !holdOf(it.ex)) return set.replace(" · ", ""); // today's weight stands next to last time's
     if (it.ex.chk) return set + escH(it.ex.r);
     const g = setGoal(d, it, j);
     const w = num(g.w);
     return `${set}<span class="num">${w ? `${it.ex.bw ? "+" : ""}${kg(w)} kg × ` : ""}${g.r.replace("+", "")}</span>`;
+  }
+
+  // every set you did last time on the exercise that comes, to load the right weight while you rest. "Last time" is the
+  // same session as everywhere else (no weak day, no easy week), and holds count too
+  function fxPrev(d, id) {
+    const h = lastBefore(id, d);
+    const of = (x) =>
+      Object.keys((dayDoc(x) || {}).ex || {})
+        .filter((k) => k.split("@")[0] === id)
+        .flatMap((k) => okSetsOf(dayDoc(x), k))
+        .filter((q) => q.w != null || q.r != null || q.t != null || q.t2 != null);
+    if (h) return { d: h.date, sets: of(h.date) };
+    const x = Object.keys(S.docs)
+      .filter((k) => /^d\d{4}-/.test(k) && k.slice(1) < d && of(k.slice(1)).some((q) => q.t != null || q.t2 != null))
+      .sort()
+      .pop();
+    return x ? { d: x.slice(1), sets: of(x.slice(1)) } : null;
+  }
+  function fxLastTime(d, it) {
+    const L = it && fxPrev(d, it.ex.id);
+    if (!L || !L.sets.length) return "";
+    const ex = it.ex;
+    const j = okSetsOf(dayDoc(d), it.k).length;
+    let now = "";
+    if (!ex.chk && !holdOf(ex)) {
+      const g = setGoal(d, it, j);
+      const w = num(g.w);
+      const r = /^\d/.test(g.r) ? g.r.replace("+", "") : "";
+      const v = w ? `${ex.bw ? "+" : ""}${kg(w)} kg${r ? ` × ${r}` : ""}` : r && `${r} reps`;
+      if (v) now = `<span>Today <b class="num">${v}</b></span>`;
+    }
+    const n = L.sets.length;
+    return `<div class="fx-lt"><p><span>Last time, ${fDM(L.d)}</span>${now}</p><div class="tw-s" style="--n:${n > 5 ? Math.ceil(n / 2) : Math.max(3, n)}">${L.sets
+      .map((q, i) => twSet({ ...q, pr: i === j }, ex.bw))
+      .join("")}</div></div>`;
   }
 
   function fxRest(d) {
@@ -17569,8 +17605,9 @@ service cloud.firestore {
     const wl = w && w.list.length ? `<p class="fx-wl">${IC.flame || ""}<span>Warm up: ${w.list.join(" · ")}</span></p>` : "";
     const A = l && !fixed && !warmed && SET().coach !== "off" && !wkOf(d).light ? feelAsk(d, l[0], l[1]) : null;
     const R = fxRestTxt();
-    return `${fxHead(d, true)}${fxNames(d, it)}<section class="fx-panel"><div class="fx-ph"><b id="fx-rl">${R.l}</b><span>${fixed ? `Now: ${it ? fxName(it) : ""}` : fxThen(d, it)}</span></div>${wl}
-      <div class="fx-time num" id="fx-time">${R.t}</div>
+    const lt = fixed ? "" : fxLastTime(d, it);
+    return `${fxHead(d, true)}${fxNames(d, it)}<section class="fx-panel"><div class="fx-ph"><b id="fx-rl">${R.l}</b><span>${fixed ? `Now: ${it ? fxName(it) : ""}` : fxThen(d, it, lt)}</span></div>${wl}
+      <div class="fx-time num" id="fx-time">${R.t}</div>${lt}
       ${A ? `<div class="fx-ask"><p class="fx-q">${escH(A.q)}</p><div class="feel-b">${feelBtns("feelset", l[0] + "|" + l[1], A.v)}</div></div>` : ""}
       <div class="fx-two${l ? " n3" : ""}"><button class="fx-g" data-act="t15" id="fx-15"${T ? "" : " disabled"}>+15 s</button>${l ? `<button class="fx-g${setNote(d, l[0], l[1]) ? " has" : ""}" data-act="snote" data-v="${l[0]}|${l[1]}" aria-label="Note on set ${l[1] + 1}, the one you just did">${XI.note}Note</button>` : ""}<button class="fx-g" data-act="fxskip" id="fx-skip">${R.b}</button></div></section>`;
   }
@@ -19604,9 +19641,20 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-31a";
+  const APP_VER = "2026-12-31b";
 
   const NEWS = [
+    {
+      v: "2026-12-31b",
+      d: "31 Dec",
+      items: [
+        [
+          "var(--pull)",
+          "All your sets from last time while you rest",
+          "The rest screen shows every set you did last time on the exercise that comes, next to today's weight, so you can load it before the rest ends.",
+        ],
+      ],
+    },
     {
       v: "2026-12-31a",
       d: "31 Dec",
