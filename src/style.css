@@ -19044,69 +19044,24 @@ html .fxv .fx-go.chk {
   min-height: 52px;
 }
 
-/* the weight of the next set, to prepare while you rest */
-.fx-panel:has(.fx-nw) .fx-time {
+/* every set from last time, to load the next weight while you rest */
+.fx-panel:has(.fx-lt) .fx-time {
   font-size: calc(100*var(--u));
 }
 
-.fx-nw {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px;
-  border-radius: 22px;
-  background: color-mix(in srgb,var(--bg) 34%,transparent);
-}
-
-.fx-nw .fx-r {
-  width: 52px;
-  height: 52px;
-}
-
-.fx-nc {
-  min-width: 0;
-  text-align: center;
-}
-
-.fx-nc>div {
+.fx-lt p {
   display: flex;
   align-items: baseline;
-  justify-content: center;
-  gap: 6px;
-}
-
-.fx-nc .fx-num,
-.fx-nc .fx-num.long {
-  font-size: 36px;
-}
-
-.fx-nc .fx-num input {
-  max-width: 34vw;
-  outline-offset: 2px;
-  border-radius: 8px;
-}
-
-.fx-nc .fx-bd {
-  display: none;
-}
-
-.fx-nc>div>span {
-  font-size: 20px;
-  font-weight: 600;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 16px;
   white-space: nowrap;
+  color: color-mix(in srgb,var(--fg) 82%,transparent);
 }
 
-.fx-nc>div>span b {
-  font-size: 24px;
-}
-
-.fx-nc small {
-  display: block;
-  margin-top: 2px;
-  font-size: 15px;
-  white-space: nowrap;
-  color: color-mix(in srgb,var(--fg) 78%,transparent);
+.fx-lt p b {
+  font-size: 17px;
+  color: var(--fg);
 }
 
 /* superset: a chain in the list, a line with a switch under the boxes of the set */
@@ -20287,26 +20242,12 @@ html .fxv .fx-go.chk {
     font-size: 78px;
   }
 
-  .fx-panel:has(.fx-nw) {
+  .fx-panel:has(.fx-lt) {
     gap: 9px;
   }
 
-  .fx-panel:has(.fx-nw) .fx-time {
+  .fx-panel:has(.fx-lt) .fx-time {
     font-size: 60px;
-  }
-
-  .fx-nw {
-    padding: 5px;
-  }
-
-  .fx-nw .fx-r {
-    width: 44px;
-    height: 44px;
-  }
-
-  .fx-nc .fx-num,
-  .fx-nc .fx-num.long {
-    font-size: 30px;
   }
 }
 
@@ -24830,5 +24771,29 @@ html.rm .vsx * {
   }
   .tw-s b {
     font-size: 19px;
+  }
+}
+
+/* the same boxes on the rest screen: the one with a ring is the set that comes */
+.fx-lt .tw-s {
+  grid-template-columns: repeat(var(--n),minmax(0,1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.fx-lt .tw-s span {
+  background: color-mix(in srgb,var(--bg) 38%,transparent);
+}
+.fx-lt .tw-s .pr {
+  box-shadow: inset 0 0 0 2px var(--fg);
+}
+.fx-lt .tw-s :is(small,u) {
+  color: color-mix(in srgb,var(--fg) 82%,transparent);
+}
+@media (max-height: 600px) {
+  .fx-lt .tw-s {
+    margin-top: 5px;
+  }
+  .fx-lt .tw-s span {
+    padding: 5px 2px 6px;
   }
 }
