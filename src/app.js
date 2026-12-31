@@ -21,6 +21,7 @@
  *   xpParts, levelOf, trophies  points, levels, trophies, physique
  *   yr*, openYear ............. "Your 2026": the year as five stories, and its picture to share
  *   VS*, vs*, VG ............. Versus: the games with friends and alone, behind the Today tab
+ *   vProgress, PG_N, tw* ...... Progress: its tiles, the pages behind them, and the workout timeline
  *   render, go, onResume ...... drawing the screens, tabs, coming back to the app
  */
 window.__ps = performance.now(); // when the app's code starts: everything before is the phone loading the page
@@ -8288,8 +8289,12 @@ service cloud.firestore {
     for (const k in CH) delete CH[k];
     const xs = view.querySelector(".vs-xs"); // the row of exercises in Versus stays where you left it
     const xl = xs ? xs.scrollLeft : 0;
+    const tw = view.querySelector(".tw-l"); // same for the days of the timeline
+    const twx = tw ? tw.scrollLeft : null;
     view.innerHTML = fn();
     if (xl && view.querySelector(".vs-xs")) view.querySelector(".vs-xs").scrollLeft = xl;
+    if (twx != null && view.querySelector(".tw-l")) view.querySelector(".tw-l").scrollLeft = twx;
+    else twCenter();
     fxPage();
     syncStw();
     view.querySelectorAll(".note-pill").forEach((b) => {
@@ -19599,9 +19604,30 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-30a";
+  const APP_VER = "2026-12-31a";
 
   const NEWS = [
+    {
+      v: "2026-12-31a",
+      d: "31 Dec",
+      items: [
+        [
+          "var(--pull)",
+          "Your workouts on a timeline",
+          "In Progress, tap Workout timeline. Pick a day on the line, or swipe, to see every exercise you did with its weights and sets.",
+        ],
+        [
+          "var(--legs)",
+          "Fewer drop-downs in Progress",
+          "Your lift chart and your calendar are always open. Trophies, muscle ranks, physique, records and workout times each have their own page.",
+        ],
+        [
+          "var(--warn)",
+          "Your records show their weight again",
+          "In Records, the weight and reps of each record were hidden by mistake.",
+        ],
+      ],
+    },
     {
       v: "2026-12-30a",
       d: "30 Dec",
@@ -22705,18 +22731,12 @@ service cloud.firestore {
     if (!n || !FOLD_FN[t]) {
       return;
     }
-    for (const i in CH) {
-      if (i === "ex" || i === "bw" || i === "mr") {
-        delete CH[i];
-      }
-    }
     const o = document.createElement("div");
     o.className = "pdet";
     o.id = "pdet";
     o.innerHTML = FOLD_FN[t]();
     n.after(o);
     figScan(o);
-    phyGrow(o);
     if (!REDUCED && o.animate) {
       const i = o.offsetHeight;
       o.style.overflow = "hidden";
@@ -22759,6 +22779,168 @@ service cloud.firestore {
     }, 60);
   }
 
+  /* ---------- the pages behind Progress (S.pg) ----------
+     What is long gets a page of its own instead of a drop-down; the short ones (FOLD_FN in togglePdet) still open in place. */
+  const PG_N = {
+    time: "Timeline",
+    tro: "Trophies",
+    mr: "Muscle ranks",
+    phy: "Physique",
+    pr: "Records",
+    times: "Workout times",
+  };
+  function pgOpen(k) {
+    if (!PG_N[k]) return;
+    S.pgY = scrollY;
+    S.pg = k;
+    S.twd = null; // the timeline starts on your last workout
+    render(true, 1);
+    scrollTo(0, 0);
+    if (k === "phy") phyGrow(view);
+  }
+  function pgClose() {
+    S.pg = "";
+    render(true, -1);
+    scrollTo(0, S.pgY || 0);
+  }
+  const pgHTML = (k) =>
+    `<div class="pg-b"><button data-act="pgback"><svg class="i" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Progress</button></div>${k === "time" ? twPage() : `<div class="pg">${FOLD_FN[k]()}</div>`}`;
+
+  /* ---------- workout timeline: every day you trained, with its exercises, weights and sets ---------- */
+  function twDays() {
+    return memo("tw", () => {
+      const out = [];
+      for (const id of Object.keys(S.docs).sort()) {
+        if (!/^d\d{4}-\d\d-\d\d$/.test(id)) continue;
+        const doc = S.docs[id];
+        const d = id.slice(1);
+        if (!doc || !doc.ex || d > today()) continue;
+        const ex = Object.keys(doc.ex)
+          .map((k) => ({ id: k.split("@")[0], i: +k.split("@")[1] || 0, sets: okSetsOf(doc, k) }))
+          .filter((x) => x.sets.length)
+          .sort((a, b) => a.i - b.i);
+        if (!ex.length) continue;
+        const sets = ex.flatMap((x) => x.sets);
+        const w = wkOf(d);
+        out.push({
+          d,
+          ex,
+          n: sets.length,
+          vol: sets.reduce((a, q) => a + (q.w || 0) * (q.r || 0) + (q.dk ? (q.dw || 0) * (q.dr || 0) : 0), 0),
+          name: w.name,
+          c: TYPES[w.type],
+          min: doc.done ? sessionMin(doc) : null,
+        });
+      }
+      return out;
+    });
+  }
+  const TW_STAR =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.8l2.8 5.9 6.4.8-4.7 4.4 1.2 6.4L12 17.2l-5.7 3.1 1.2-6.4L2.8 9.5l6.4-.8z"/></svg>';
+  // one set: the weight on top, the reps under it (reps on top without a weight, seconds for a hold, a tick when nothing was typed)
+  function twSet(q, bw) {
+    let b, s;
+    if (q.t != null || q.t2 != null) {
+      b = fmtS(q.t ?? q.t2);
+      s = q.t != null && q.t2 != null ? `then ${fmtS(q.t2)}` : "held";
+    } else if (q.w) {
+      b = `${bw ? "+" : ""}${kg(q.w)}<u>kg</u>`;
+      s = q.r != null ? `${q.r} ${q.r === 1 ? "rep" : "reps"}` : "\u2013";
+    } else if (q.r != null) {
+      b = q.r;
+      s = q.r === 1 ? "rep" : "reps";
+    } else {
+      b = IC.check;
+      s = "done";
+    }
+    const drop =
+      q.dk && (q.dw != null || q.dr != null)
+        ? `<small class="dr">\u2198 ${q.dw ? kg(q.dw) + " \xD7 " : ""}${q.dr ?? "max"}</small>`
+        : "";
+    return `<span${q.pr ? ' class="pr"' : ""}><b class="num">${b}</b><small>${s}</small>${drop}</span>`;
+  }
+  function twDay() {
+    const L = twDays();
+    const i = Math.max(0, L.findIndex((x) => x.d === S.twd));
+    const x = L[i];
+    const figs = SET().ui.figs;
+    const nav = (y, label, path) =>
+      `<button data-act="twd" data-v="${y ? y.d : ""}"${y ? "" : " disabled"} aria-label="${label}"><svg class="i" viewBox="0 0 24 24"><path d="${path}"/></svg></button>`;
+    const stat = (v, n) => `<span><b class="num">${v}</b>${n}</span>`;
+    return `<section class="tw-d" id="twday" style="--c:${x.c}"><div class="tw-t">${nav(L[i - 1], "Workout before", "M15 5l-7 7 7 7")}<div><span>${fmt(x.d, { weekday: "long", day: "numeric", month: "long" })}</span><h2>${escH(x.name)}</h2></div>${nav(L[i + 1], "Next workout", "M9 5l7 7-7 7")}</div>
+    <div class="tw-k">${stat(x.ex.length, x.ex.length === 1 ? "exercise" : "exercises")}${stat(x.n, x.n === 1 ? "set" : "sets")}${x.vol ? stat(x.vol >= 1000 ? `${(x.vol / 1000).toFixed(1)} t` : `${Math.round(x.vol)} kg`, "lifted") : ""}${x.min ? stat(x.min, "min") : ""}</div>
+    ${x.ex
+      .map((e) => {
+        const f = exInfo(e.id);
+        const notes = e.sets.map((q, j) => (q.n ? `<p class="tw-n"><b>Set ${j + 1}:</b> ${escH(q.n)}</p>` : "")).join("");
+        const fig = figs && FIGS[e.id] ? `<div class="tw-f">${figSVG(e.id)}</div>` : "";
+        return `<article class="tw-e${fig ? "" : " nf"}">${fig}<div><header><h3>${escH(f.n.split(" (")[0])}</h3>${e.sets.some((q) => q.pr) ? `<span class="tw-pr">${TW_STAR}Record</span>` : ""}</header><div class="tw-s">${e.sets.map((q) => twSet(q, f.bw)).join("")}</div>${notes}</div></article>`;
+      })
+      .join("")}</section>`;
+  }
+  function twPage() {
+    const L = twDays();
+    if (!L.length) {
+      return `<section class="card"><h2 class="sec-t">No workouts yet</h2><p class="small muted">Tick your first set on the Today tab. Every day you train then shows up here, with its exercises, weights and sets.</p></section>`;
+    }
+    if (!L.some((x) => x.d === S.twd)) S.twd = L[L.length - 1].d;
+    const by = new Map(L.map((x) => [x.d, x]));
+    const max = Math.max(...L.map((x) => x.n));
+    let s = "";
+    for (let d = L[0].d; d <= today(); d = addD(d, 1)) {
+      const x = by.get(d);
+      const m = d === L[0].d || d.slice(8) === "01" ? `<em>${fmt(d, { month: "short" })}</em>` : "";
+      const t = `${m}<span><i${x ? ` style="height:${Math.round(18 + (x.n / max) * 42)}px"` : ""}></i></span><small>${fmt(d, { weekday: "short" })}</small><b class="num">${+d.slice(8)}</b>`;
+      s += x
+        ? `<button class="tw-c${d === S.twd ? " on" : ""}" data-act="twd" data-v="${d}" style="--c:${x.c}" aria-pressed="${d === S.twd}" aria-label="${fShort(d)}, ${escH(x.name)}, ${x.n} sets">${t}</button>`
+        : `<div class="tw-c o" aria-hidden="true">${t}</div>`;
+    }
+    return `<div class="tw-l" role="group" aria-label="Your training days">${s}</div>${twDay()}`;
+  }
+  function twCenter(smooth) {
+    const l = view.querySelector(".tw-l");
+    const o = l && l.querySelector(".on");
+    if (!o) return;
+    l.scrollTo({
+      left: o.offsetLeft - (l.clientWidth - o.offsetWidth) / 2,
+      behavior: smooth && !REDUCED ? "smooth" : "auto",
+    });
+  }
+  function twPick(d) {
+    const L = twDays();
+    const old = $("#twday");
+    if (!old || d === S.twd || !L.some((x) => x.d === d)) return;
+    const dir = d > S.twd ? 1 : -1;
+    S.twd = d;
+    view.querySelectorAll(".tw-l [data-v]").forEach((b) => {
+      b.classList.toggle("on", b.dataset.v === d);
+      b.setAttribute("aria-pressed", b.dataset.v === d);
+    });
+    old.outerHTML = twDay();
+    twCenter(true);
+    const s = $("#twday");
+    if (!REDUCED && s.animate) {
+      s.animate(
+        [
+          { opacity: 0, transform: `translateX(${dir * 22}px)` },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: 260, easing: "cubic-bezier(.2,.8,.3,1)" },
+      );
+    }
+  }
+  // the workout before (-1) or after (1) the one you see
+  function twStep(n) {
+    const L = twDays();
+    const x = L[L.findIndex((y) => y.d === S.twd) + n];
+    if (x) twPick(x.d);
+  }
+  function twTile() {
+    const L = twDays().slice(-7);
+    const x = L[L.length - 1];
+    return `<button class="pt wide go" data-act="pgopen" data-v="time" style="--c:${x ? x.c : "var(--push)"}"><span class="pt-t">Workout timeline</span><span class="pt-b">${x ? escH(x.name) : "\u2013"}</span><span class="pt-s">${x ? `${fShort(x.d)} \xB7 ${x.ex.length} ${x.ex.length === 1 ? "exercise" : "exercises"} \xB7 ${x.n} ${x.n === 1 ? "set" : "sets"}` : "Every workout you do shows up here"}</span>${x ? `<span class="tw-m" aria-hidden="true">${L.map((y) => `<i style="--c:${y.c}">${+y.d.slice(8)}</i>`).join("")}</span>` : ""}</button>`;
+  }
+
   function vProgress() {
     setHeader("Since " + fDM(getStart()), "Progress");
     if (S.pdet === void 0) {
@@ -22791,9 +22973,7 @@ service cloud.firestore {
     }
     const d = `<section class="card"><h2 class="sec-t">Last 16 weeks</h2><div class="heat" aria-label="Training calendar, one square per day, Monday at the top">${cells}</div>
     <div class="legend" style="margin-top:10px">${[...new Set(planKeys().map((k) => PROGRAM[k].type))].map((t) => `<span><i style="--c:${TYPES[t]}"></i>${TYPE_N[t]}</span>`).join("")}<span class="muted">faded = partly done</span></div></section>`;
-    const p = (cells.match(/class="f[ "]/g) || []).length;
     FOLD_FN.mr = musclesCard;
-    FOLD_FN.heat = () => d;
     FOLD_FN.cons = consCard;
     FOLD_FN.times = timesCard;
     let opts = "";
@@ -22852,7 +23032,6 @@ service cloud.firestore {
       ${gain != null ? `<span class="pill">${gain >= 0 ? "+" : "\u2212"}${kg(Math.abs(gain))} ${unit} since ${fDM(first.date)}</span>` : ""}</div>
     ${chart}
     ${metric === "e" ? '<p class="small muted" style="margin-top:8px">Estimated max = weight \xD7 (1 + reps \xF7 30). Lets you compare a heavy set of 6 with a lighter set of 12.</p>' : ""}</section>`;
-    FOLD_FN.lift = () => F;
     const prs = exs
       .map((e) => {
         const hh = exHistAll(e.id); // a record set on a weak day is still a record
@@ -22880,15 +23059,11 @@ service cloud.firestore {
     }
     if (prs.length) {
       h += `<div class="rows">${prs
-        .slice(0, S.prAll ? prs.length : 3)
         .map(
           ({ e, b }) =>
-            `<button class="row" data-act="pick" data-v="${e.id}" style="width:100%;text-align:left;--c:${TYPES[PROGRAM[e.wk].type]}"><span class="daybar"></span><div class="rk"><div style="font-weight:600">${e.n}</div><div class="small muted">${fShort(b.date)}</div></div><span class="rv num">${e.bw ? `${b.br} reps` : `${kg(b.top.w)} kg \xD7 ${b.top.r}`}</span></button>`,
+            `<button class="row" data-act="pick" data-v="${e.id}" style="width:100%;text-align:left;--c:${TYPES[PROGRAM[e.wk].type]}"><span class="daybar"></span><div class="rk"><div style="font-weight:600">${e.n}</div><div class="small muted">${fShort(b.date)}</div></div><span class="rec-v num">${e.bw ? `${b.br} reps` : `${kg(b.top.w)} kg \xD7 ${b.top.r}`}</span></button>`,
         )
         .join("")}</div>`;
-    }
-    if (prs.length > 3) {
-      h += `<button class="linkb pr-all" data-act="prall">${S.prAll ? "Show the newest 3" : `Show all ${prs.length} records`}</button>`;
     }
     h += "</section>";
     FOLD_FN.pr = () => h;
@@ -22937,18 +23112,8 @@ service cloud.firestore {
     const U = K[K.length - 1];
     const G = weekAvgBW(addD(mondayOf(t), -7));
     const R = v != null && G != null ? v - G : null;
-    const _ = (() => {
-      let $ = "";
-      const C = addD(mondayOf(t), -63);
-      for (let Z = 0; Z < 70; Z++) {
-        const xt = addD(C, Z);
-        const wt = statusOf(xt);
-        $ += `<i class="${xt > t ? "x" : wt === "done" ? "f" : wt === "partial" ? "p" : ""}" style="--c:${TYPES[wkOf(xt).type]}"></i>`;
-      }
-      return `<div class="pt-heat">${$}</div>`;
-    })();
     const D = ($, C, Z, xt, wt, Pt, Vs) =>
-      `<button class="pt${Vs ? " wide" : ""}${S.pdet === $ ? " on" : ""}" data-act="ptile" data-v="${$}" style="--c:${Z}" aria-expanded="${S.pdet === $}"><span class="pt-t">${C}</span><span class="pt-b">${xt}</span><span class="pt-s">${wt}</span>${Pt}</button>`;
+      `<button class="pt${Vs ? " wide" : ""}${PG_N[$] ? " go" : S.pdet === $ ? " on" : ""}" data-v="${$}" style="--c:${Z}" ${PG_N[$] ? 'data-act="pgopen"' : `data-act="ptile" aria-expanded="${S.pdet === $}"`}><span class="pt-t">${C}</span><span class="pt-b">${xt}</span><span class="pt-s">${wt}</span>${Pt}</button>`;
     const B = phyState();
     const W = trophies();
     const rt = W.filter(($) => $.got);
@@ -22956,23 +23121,6 @@ service cloud.firestore {
     FOLD_FN.phy = phyCard;
     FOLD_FN.tro = trophiesCard;
     const H = [
-      D(
-        "lift",
-        "Lift progress",
-        col,
-        gain != null
-          ? `${gain >= 0 ? "+" : "\u2212"}${kg(Math.abs(gain))}<small>${unit}</small>`
-          : lastH
-            ? `${metric === "r" ? lastH.br : kg(lastH.top.w)}<small>${unit}</small>`
-            : "\u2013",
-        escH(ex.n.split(" (")[0]),
-        spark(
-          pts.map(($) => $.y),
-          300,
-          40,
-        ),
-        true,
-      ),
       D(
         "phy",
         "Physique",
@@ -23012,20 +23160,6 @@ service cloud.firestore {
         `<span class="pt-stars">${"\u2605".repeat(Math.min(5, prs.length))}</span>`,
       ),
       D(
-        "bw",
-        "Body weight",
-        "var(--legs)",
-        lastBw ? `${kg(lastBw.v)}<small>kg</small>` : "\u2013",
-        R != null
-          ? `${R >= 0 ? "\u25B2 +" : "\u25BC \u2212"}${Math.abs(R).toFixed(2)} kg vs last week`
-          : "Weigh in on Today",
-        spark(
-          bws.slice(-21).map(($) => $.v),
-          140,
-          30,
-        ),
-      ),
-      D(
         "cons",
         "Consistency",
         "var(--legs)",
@@ -23035,7 +23169,6 @@ service cloud.firestore {
           .map(($) => `<i style="--h:${Math.max(6, Math.round(($.done / $.plan) * 100))}%"></i>`)
           .join("")}</span>`,
       ),
-      D("heat", "Calendar", "var(--pull)", `<b data-count="${p}">${p}</b>`, "workouts in 16 weeks", _),
       D(
         "times",
         "Workout times",
@@ -23049,19 +23182,36 @@ service cloud.firestore {
           )
           .join("")}</span>`,
       ),
+      D(
+        "bw",
+        "Body weight",
+        "var(--legs)",
+        lastBw ? `${kg(lastBw.v)}<small>kg</small>` : "\u2013",
+        R != null
+          ? `${R >= 0 ? "\u25B2 +" : "\u25BC \u2212"}${Math.abs(R).toFixed(2)} kg vs last week`
+          : "Weigh in on Today",
+        spark(
+          bws.slice(-21).map(($) => $.v),
+          300,
+          40,
+        ),
+        true,
+      ),
     ];
-    if (S.pdet && !FOLD_FN[S.pdet]) {
-      S.pdet = "";
+    if (S.pg) {
+      setHeader("Progress", PG_N[S.pg]);
+      return pgHTML(S.pg);
     }
-    if (S.pdet === "phy") {
-      setTimeout(() => phyGrow(view), 60);
+    if (!FOLD_FN[S.pdet] || PG_N[S.pdet]) {
+      S.pdet = ""; // a drop-down from before that is a page now
     }
     l += yrList()
       .slice(-2)
       .reverse()
       .map((y) => `<div class="yr-c">${yrBtn(y)}</div>`)
       .join("");
-    l += `<div class="ptiles">${H.map(($) => $ + (S.pdet && $.includes(`data-v="${S.pdet}"`) ? `<div class="pdet" id="pdet">${FOLD_FN[S.pdet]()}</div>` : "")).join("")}</div>`;
+    // what you look at most is simply there; long things open as a page; only the two short ones drop down
+    l += `<div class="ptiles">${twTile()}<div class="pt-w">${F}</div>${H.map(($) => $ + (S.pdet && $.includes(`data-v="${S.pdet}"`) ? `<div class="pdet" id="pdet">${FOLD_FN[S.pdet]()}</div>` : "")).join("")}<div class="pt-w">${d}</div></div>`;
     return l;
   }
 
@@ -25216,6 +25366,7 @@ service cloud.firestore {
   function go(tab, anim = true) {
     const dir = Math.sign(TABS.indexOf(tab) - TABS.indexOf(S.tab));
     S.tab = tab;
+    S.pg = "";
     S.full = false;
     if (location.hash !== "#" + tab) location.hash = tab;
     if (tab === "home") S.weekOff = 0;
@@ -25232,6 +25383,8 @@ service cloud.firestore {
     if (b) {
       if (b.dataset.tab !== S.tab) {
         go(b.dataset.tab);
+      } else if (S.pg) {
+        pgClose(); // a second tap on Progress leaves the page you're on
       } else if (S.tab === "today") {
         if (S.full) fxToggle(); // a second tap on Today leaves the detailed screen
         goToday();
@@ -25356,11 +25509,6 @@ service cloud.firestore {
       if (S.tab === "today") {
         softRender();
       }
-      return;
-    }
-    if (a === "prall") {
-      S.prAll = !S.prAll;
-      softRenderAnim();
       return;
     }
     if (a === "lvreplay") {
@@ -25789,6 +25937,15 @@ service cloud.firestore {
       toast("It stays in Progress");
       return softRender();
     }
+    if (a === "pgopen") {
+      return pgOpen(b.dataset.v);
+    }
+    if (a === "pgback") {
+      return pgClose();
+    }
+    if (a === "twd") {
+      return twPick(b.dataset.v);
+    }
     if (a === "ptile") {
       return togglePdet(b.dataset.v);
     }
@@ -25797,13 +25954,9 @@ service cloud.firestore {
     }
     if (a === "pick") {
       S.exSel = b.dataset.v;
-      S.pdet = "lift";
-      lsSet("aub.pdet", "lift");
-      softRenderAnim();
-      view.querySelector("#exsel").scrollIntoView({
-        behavior: REDUCED ? "auto" : "smooth",
-        block: "center",
-      });
+      S.pg = "";
+      render(true, -1);
+      view.querySelector("#exsel").closest(".card").scrollIntoView({ block: "center" });
       return;
     }
     if (a === "gotoday") {
@@ -28041,6 +28194,32 @@ service cloud.firestore {
       S.sel = addD(S.sel, dx < 0 ? 1 : -1);
       render(false);
       view.classList.add(dx < 0 ? "swipe-l" : "swipe-r");
+    },
+    { passive: true },
+  );
+
+  // on the timeline, a swipe goes to the workout before or after (not from the very edge: that is the phone's own "back")
+  let twSw = null;
+  view.addEventListener(
+    "touchstart",
+    (e) => {
+      const t = e.touches[0];
+      twSw =
+        S.tab === "progress" && S.pg === "time" && e.touches.length === 1 && t.clientX > 24 && e.target.closest("#twday")
+          ? { x: t.clientX, y: t.clientY, t: Date.now() }
+          : null;
+    },
+    { passive: true },
+  );
+  view.addEventListener(
+    "touchend",
+    (e) => {
+      if (!twSw) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - twSw.x;
+      const ok = Date.now() - twSw.t < 600 && Math.abs(dx) >= 70 && Math.abs(t.clientY - twSw.y) <= 45;
+      twSw = null;
+      if (ok) twStep(dx < 0 ? 1 : -1);
     },
     { passive: true },
   );
