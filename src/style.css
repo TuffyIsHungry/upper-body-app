@@ -19044,6 +19044,71 @@ html .fxv .fx-go.chk {
   min-height: 52px;
 }
 
+/* the weight of the next set, to prepare while you rest */
+.fx-panel:has(.fx-nw) .fx-time {
+  font-size: calc(100*var(--u));
+}
+
+.fx-nw {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 22px;
+  background: color-mix(in srgb,var(--bg) 34%,transparent);
+}
+
+.fx-nw .fx-r {
+  width: 52px;
+  height: 52px;
+}
+
+.fx-nc {
+  min-width: 0;
+  text-align: center;
+}
+
+.fx-nc>div {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+}
+
+.fx-nc .fx-num,
+.fx-nc .fx-num.long {
+  font-size: 36px;
+}
+
+.fx-nc .fx-num input {
+  max-width: 34vw;
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.fx-nc .fx-bd {
+  display: none;
+}
+
+.fx-nc>div>span {
+  font-size: 20px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fx-nc>div>span b {
+  font-size: 24px;
+}
+
+.fx-nc small {
+  display: block;
+  margin-top: 2px;
+  font-size: 15px;
+  white-space: nowrap;
+  color: color-mix(in srgb,var(--fg) 78%,transparent);
+}
+
 /* superset: a chain in the list, a line with a switch under the boxes of the set */
 .fx-names li.fx-sl {
   display: flex;
@@ -20220,6 +20285,28 @@ html .fxv .fx-go.chk {
 
   .fx-time {
     font-size: 78px;
+  }
+
+  .fx-panel:has(.fx-nw) {
+    gap: 9px;
+  }
+
+  .fx-panel:has(.fx-nw) .fx-time {
+    font-size: 60px;
+  }
+
+  .fx-nw {
+    padding: 5px;
+  }
+
+  .fx-nw .fx-r {
+    width: 44px;
+    height: 44px;
+  }
+
+  .fx-nc .fx-num,
+  .fx-nc .fx-num.long {
+    font-size: 30px;
   }
 }
 

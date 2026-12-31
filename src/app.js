@@ -17553,12 +17553,32 @@ service cloud.firestore {
     if (!it) return "Last one";
     const j = okSetsOf(dayDoc(d), it.k).length;
     if (!j && !(T && T.hx && T.hx.wu)) return `Then: ${fxName(it)}`;
-    const set = `<b>Set ${j + 1} of ${setsFor(d, it.ex, it.k)}</b> · `;
-    if (it.ex.chk) return set + escH(it.ex.r);
-    const g = setGoal(d, it, j);
-    const w = num(g.w);
-    return `${set}<span class="num">${w ? `${it.ex.bw ? "+" : ""}${kg(w)} kg × ` : ""}${g.r.replace("+", "")}</span>`;
+    const set = `<b>Set ${j + 1} of ${setsFor(d, it.ex, it.k)}</b>`;
+    return it.ex.chk || holdOf(it.ex) ? `${set} · ${escH(it.ex.r)}` : set; // the weight has its own line (fxPrep)
   }
+
+  // the next set, ready to load while you rest: its weight (− and +, or tap it and type), the reps, and last time.
+  // It is the same field as on the page of the set, so what you put here is there when the rest ends
+  function fxPrep(d, it) {
+    if (!it || it.ex.chk || holdOf(it.ex)) return "";
+    const ex = it.ex;
+    const arr = ((dayDoc(d) || {}).ex || {})[it.k] || [];
+    let j = 0;
+    while (arr[j] && arr[j].ok) j++;
+    const st = arr[j] || {};
+    const g = setGoal(d, it, j);
+    const ph = num(g.w) != null ? kg(num(g.w)) : "–";
+    const was = g.ls && g.ls.w != null ? g.ls : null;
+    const reps = st.r != null ? st.r : /^\d/.test(g.r) ? g.r.replace("+", "") : "";
+    const sub = was
+      ? `last time <b class="num">${ex.bw && !was.w ? "body weight" : `${ex.bw ? "+" : ""}${kg(was.w)} kg`}${was.r != null ? ` × ${was.r}` : ""}</b>`
+      : num(g.w) != null ? "a first guess" : "pick a weight";
+    return `<div class="fxs fx-nw" data-ex="${it.k}" data-i="${j}"><button class="fx-r" data-act="fxstep" data-n="w" data-v="-1" aria-label="Less weight">${FX_IC.minus}</button>
+      <div class="fx-nc"><div><label class="fx-num"><input data-f="w" inputmode="decimal" placeholder="${ph}" value="${st.w != null ? kg(st.w) : ""}"${was ? ` data-was="${was.w}"` : ""} aria-label="Weight of the next set" autocomplete="off"><i class="fx-bd" hidden></i></label><span>${ex.bw ? "kg added" : "kg"}${reps !== "" ? ` × <b class="num">${reps}</b>` : ""}</span></div><small>${sub}</small></div>
+      <button class="fx-r" data-act="fxstep" data-n="w" data-v="1" aria-label="More weight">${FX_IC.plus}</button></div>`;
+  }
+  // the warm-up line of the rest panel: its weights follow the weight you prepare
+  const fxWl = (w) => `Warm up: ${w.list.join(" · ")}`;
 
   function fxRest(d) {
     const it = fxNext(d);
@@ -17566,11 +17586,11 @@ service cloud.firestore {
     const fixed = T && T.hx && T.hx.fixed;
     const warmed = T && T.hx && T.hx.wu;
     const w = fixed || warmed ? null : fxWarm(d, it);
-    const wl = w && w.list.length ? `<p class="fx-wl">${IC.flame || ""}<span>Warm up: ${w.list.join(" · ")}</span></p>` : "";
+    const wl = w && w.list.length ? `<p class="fx-wl">${IC.flame || ""}<span id="fx-wl">${fxWl(w)}</span></p>` : "";
     const A = l && !fixed && !warmed && SET().coach !== "off" && !wkOf(d).light ? feelAsk(d, l[0], l[1]) : null;
     const R = fxRestTxt();
     return `${fxHead(d, true)}${fxNames(d, it)}<section class="fx-panel"><div class="fx-ph"><b id="fx-rl">${R.l}</b><span>${fixed ? `Now: ${it ? fxName(it) : ""}` : fxThen(d, it)}</span></div>${wl}
-      <div class="fx-time num" id="fx-time">${R.t}</div>
+      <div class="fx-time num" id="fx-time">${R.t}</div>${fixed ? "" : fxPrep(d, it)}
       ${A ? `<div class="fx-ask"><p class="fx-q">${escH(A.q)}</p><div class="feel-b">${feelBtns("feelset", l[0] + "|" + l[1], A.v)}</div></div>` : ""}
       <div class="fx-two${l ? " n3" : ""}"><button class="fx-g" data-act="t15" id="fx-15"${T ? "" : " disabled"}>+15 s</button>${l ? `<button class="fx-g${setNote(d, l[0], l[1]) ? " has" : ""}" data-act="snote" data-v="${l[0]}|${l[1]}" aria-label="Note on set ${l[1] + 1}, the one you just did">${XI.note}Note</button>` : ""}<button class="fx-g" data-act="fxskip" id="fx-skip">${R.b}</button></div></section>`;
   }
@@ -17623,6 +17643,11 @@ service cloud.firestore {
   // after something that may have changed the screen to show (the rest ended, the workout finished…)
   function fxSync() {
     if (!focusOn()) return;
+    const f = document.activeElement;
+    if (f && f.closest && f.closest(".fx-nw") && f.tagName === "INPUT") {
+      pendingSoft = true; // you're typing the next weight: the page moves on once you're done
+      return;
+    }
     const m = fxMode(S.sel);
     const extra = (m === "set" || m === "warm") && fxExtra(S.sel) && !$("#fx-xt");
     if (S.fxM !== m || extra) fxDraw();
@@ -19604,9 +19629,20 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-31a";
+  const APP_VER = "2026-12-31b";
 
   const NEWS = [
+    {
+      v: "2026-12-31b",
+      d: "31 Dec",
+      items: [
+        [
+          "var(--pull)",
+          "Prepare the next weight while you rest",
+          "The rest screen shows the weight of your next set, also when a new exercise is coming. Change it with − and +, or tap it and type: it's there when the rest ends.",
+        ],
+      ],
+    },
     {
       v: "2026-12-31a",
       d: "31 Dec",
@@ -28003,6 +28039,9 @@ service cloud.firestore {
             t = wuText(S.sel, itw, p0.find((x) => !x.skip && !x.ex.chk) === itw);
           if (t) ws.innerHTML = t.sets;
         }
+        const wl = row.classList.contains("fx-nw") && $("#fx-wl");
+        const wm = wl && itw && fxWarm(S.sel, itw);
+        if (wm) wl.innerHTML = fxWl(wm);
       }
       if (el.dataset.f === "w") {
         const pl = document.getElementById("pl-" + k),
