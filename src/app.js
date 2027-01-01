@@ -1025,10 +1025,34 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
     const t = Date.now();
     if (t - todayAt > 1000) {
       todayAt = t;
-      todayVal = ymd(new Date());
+      todayVal = lateDay(ymd(new Date())) || ymd(new Date());
     }
     return todayVal;
   };
+  /* After midnight, the day before can stay "today": you asked for its workout, or you started it before midnight. Then the
+     whole app (coach, clock, streak, quest, food) is still on that day, until 5:00 or until the workout is over.
+     LATE = the day that stays, or "no" + the day when you chose to move on to the new one. Kept on this phone only. */
+  const LATE_H = 5;
+  const IDLE = 30 * 60000; // no set for this long = the workout clock is paused
+  let LATE = "",
+    lateOn = false; // true once the saved days are read
+  const realDay = () => ymd(new Date());
+  function lateKeep(v) {
+    LATE = v;
+    try {
+      localStorage.setItem("aub.late", v);
+    } catch (e) {}
+  }
+  function lateDay(t) {
+    if (!lateOn) return null;
+    const y = addD(t, -1),
+      doc = S.docs["d" + y] || {},
+      now = Date.now(),
+      fresh = !!doc.start && !doc.done && !!doc.last && now - doc.last < 3 * 3600e3;
+    if (LATE !== y && LATE !== "no" + y && fresh && now - doc.start < 6 * 3600e3) lateKeep(y);
+    if (LATE !== y) return null;
+    return new Date().getHours() < LATE_H || fresh || (doc.done && doc.end && now - doc.end < IDLE) ? y : null;
+  }
   const diffD = (a, b) => dnum(b) - dnum(a);
   const dow = (s) => (dnum(s) + 4) % 7; // 1 Jan 1970 was a Thursday
   const MNS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec"],
@@ -1085,6 +1109,12 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
     const j = JSON.parse(localStorage.getItem(LS) || "{}");
     if (j && typeof j === "object" && !Array.isArray(j)) S.docs = cleanAll(j);
   } catch (e) {}
+  try {
+    LATE = localStorage.getItem("aub.late") || "";
+  } catch (e) {}
+  lateOn = true;
+  todayAt = 0;
+  S.sel = S.night = today();
 
   // damaged or foreign data (an odd backup, a half-written value) is tidied on the way in, so no screen can break on it
   function cleanAll(o) {
@@ -13107,10 +13137,12 @@ service cloud.firestore {
             }
           if (c.done && c.start) {
             const d = new Date(c.start).getHours();
-            if (d < 7) {
+            // a start past midnight, for the day before, is a late one
+            const nx = ymd(new Date(c.start)) > c.date;
+            if (d < 7 && !nx) {
               o++;
             }
-            if (d >= 21) {
+            if (d >= 21 || nx) {
               i++;
             }
           }
@@ -17070,7 +17102,7 @@ service cloud.firestore {
     setHeader(d === t ? "Today" : d < t ? "Looking back" : "Coming up", fShort(d));
     const live = liveNow(d);
     S.liveK = d + "|" + live;
-    let h = strip(d) + vsSwitch(0);
+    let h = strip(d) + vsSwitch(0) + lateW(d);
     let c2 = "";
     if (d === t) {
       if (IN_SAFARI) {
@@ -17345,11 +17377,16 @@ service cloud.firestore {
     return `<button class="fx-in" data-act="dayopts" style="--f:${x.c}">${x.svg}<span>${txt}</span>${IC.right}</button>`;
   }
 
+  const lateW = (d) => {
+    const l = lateLine(d);
+    return l ? `<div class="fx-info">${l}</div>` : "";
+  };
+
   // the top of every screen before and after the workout: the week, the name of the day and "..."
   function fxDay(d) {
     const wk = wkOf(d);
     const info = fxInfo(d);
-    return `${fxHead(d, false)}<div class="fx-wkd">${strip(d)}</div><div class="fx-tt"><h1 class="fx-t">${wk.rest ? "Rest day" : escH(wk.name)}</h1><button class="fx-b fx-o" data-act="dayopts" aria-label="Your day: sleep, protein, weight, coach, express, sick, all the details">${IC_MORE}</button></div>${info ? `<div class="fx-info">${info}</div>` : ""}`;
+    return `${fxHead(d, false)}<div class="fx-wkd">${strip(d)}</div><div class="fx-tt"><h1 class="fx-t">${wk.rest ? "Rest day" : escH(wk.name)}</h1><button class="fx-b fx-o" data-act="dayopts" aria-label="Your day: sleep, protein, weight, coach, express, sick, all the details">${IC_MORE}</button></div>${lateW(d)}${info ? `<div class="fx-info">${info}</div>` : ""}`;
   }
 
   // the bottom of a day that isn't today
@@ -17363,7 +17400,7 @@ service cloud.firestore {
       return `<div class="fx-say"><span>${c.ok} sets${m != null ? ` in ${m} min` : ""}</span></div><button class="fx-g" data-act="fxsum">Summary</button>${back}`;
     if (d < t)
       return `<div class="fx-say"><span>${c.ok ? `${c.ok} of ${c.tot} sets` : "Not done"}</span></div><button class="fx-g" data-act="fxfull">Log it now</button>${back}`;
-    return `<div class="fx-say"><span>${d === addD(t, 1) ? "Tomorrow" : `In ${diffD(t, d)} days`} \xB7 ${escH(bannerMeta(d))}</span></div>${back}`;
+    return `<div class="fx-say"><span>${d === realDay() ? WDL[dow(d)] : d === addD(t, 1) ? "Tomorrow" : `In ${diffD(t, d)} days`} \xB7 ${escH(bannerMeta(d))}</span></div>${back}`;
   }
 
   function fxBefore(d) {
@@ -17646,7 +17683,7 @@ service cloud.firestore {
     const was = S.fxM;
     S.fxM = mode;
     if (mode !== "rest" && mode !== "edit") S.fxR = null;
-    const n = mode === "before" ? +!!fxInfo(d) : 0; // the line takes room from the list
+    const n = mode === "before" ? +!!fxInfo(d) + +!!lateLine(d) : 0; // the lines take room from the list
     const body =
       mode === "off"
         ? fxOff(d)
@@ -19225,14 +19262,43 @@ service cloud.firestore {
     const d = new Date(ts);
     return pad(d.getHours()) + ":" + pad(d.getMinutes());
   };
+  // the day whose workout is the current one: today, or the day before when it runs past midnight (see lateDay)
   function wkDay() {
-    const t = today(),
-      y = addD(t, -1),
-      yd = dayDoc(y),
-      now = Date.now();
-    return yd && yd.start && !yd.done && yd.last && now - yd.last < 3 * 3600e3 && now - yd.start < 6 * 3600e3
-      ? y
-      : t;
+    return today();
+  }
+  const isLate = () => today() !== realDay();
+  // after midnight: yesterday, when its workout is still to do and can be done now
+  function lateOffer() {
+    const t = realDay(),
+      y = addD(t, -1);
+    if (isLate() || new Date().getHours() >= LATE_H || y < getStart() || wkOf(y).rest || isDone(y) || sickOn(y)) return null;
+    return plan(y).length && !liveNow(t) ? y : null;
+  }
+  function lateSet(v) {
+    const was = today();
+    lateKeep(v);
+    todayAt = 0;
+    dataChanged();
+    lastDay = today();
+    if (S.night === was) S.night = lastDay;
+  }
+  // opening yesterday after midnight makes it the current day, opening the new day ends that (not in the middle of a workout)
+  function lateSel(d) {
+    if (d === lateOffer()) lateSet(d);
+    else if (isLate() && d === realDay() && !["run", "pause"].includes(stwState(dayDoc(today())))) lateSet("no" + today());
+  }
+  // the line that offers it, or that brings you back to the new day
+  function lateLine(d) {
+    if (d !== today()) return "";
+    const y = lateOffer();
+    const to = y || (isLate() && !liveNow(d) ? realDay() : null);
+    if (!to) return "";
+    const w = wkOf(y || d);
+    const day = (x) => WDL[dow(x)];
+    const txt = y
+      ? `<b>${counts(y).ok ? "Finish" : "Do"} ${day(y)}'s ${w.light ? "session" : "workout"}</b> · ${escH(w.name)}`
+      : `<b>Still ${day(d)}</b> · go to ${day(to)}`;
+    return `<button class="fx-in late${y ? " do" : ""}" data-act="day" data-d="${to}" style="--f:${TYPES[w.type]}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true">${COACH_IC.moon}</svg><span>${txt}</span>${IC.right}</button>`;
   }
   function stwState(doc) {
     if (!doc || !doc.start) return null;
@@ -19412,6 +19478,7 @@ service cloud.firestore {
   }
 
   function stwAct(a) {
+    if (a === "stwstart" && S.tab === "today") lateSel(S.sel); // the app stayed open on yesterday past midnight
     const d = wkDay();
     const doc = ensureDay(d);
     const now = Date.now();
@@ -19641,9 +19708,20 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2026-12-31b";
+  const APP_VER = "2027-01-02a";
 
   const NEWS = [
+    {
+      v: "2027-01-02a",
+      d: "2 Jan",
+      items: [
+        [
+          "var(--pull)",
+          "Yesterday's workout, after midnight",
+          "Between midnight and 5:00, Today offers the workout you didn't do yet. Tap it and train as usual: it counts for yesterday, with your coach, your clock and your streak.",
+        ],
+      ],
+    },
     {
       v: "2026-12-31b",
       d: "31 Dec",
@@ -21422,7 +21500,6 @@ service cloud.firestore {
       closeSheet();
     }
   });
-  const IDLE = 30 * 60000;
   function sessionEnd(doc) {
     const now = Date.now();
     if (doc.done && doc.end) return doc.end;
@@ -21440,6 +21517,7 @@ service cloud.firestore {
   }
   // a ticked set (or warm-up) on today's unfinished workout: starts the clock if needed, wakes it from a pause
   function liveTick(doc, d) {
+    lateSel(d);
     if (d !== wkDay() || doc.done) return; // a finished workout's time stays as it was, even if you edit sets later
     const now = Date.now();
     if (!doc.start) {
@@ -25876,6 +25954,7 @@ service cloud.firestore {
     }
     if (a === "day") {
       if (b.dataset.d !== S.sel) {
+        lateSel(b.dataset.d);
         S.sel = b.dataset.d;
         S.edit = false;
         S.open.clear();
@@ -25884,6 +25963,7 @@ service cloud.firestore {
       return;
     }
     if (a === "open") {
+      lateSel(b.dataset.d);
       S.sel = b.dataset.d;
       S.edit = false;
       go("today");
@@ -28457,7 +28537,7 @@ service cloud.firestore {
   function onResume() {
     try {
       // a new day: move to it, unless a session started before midnight is still going (checked again on the next resume)
-      if (today() !== lastDay && wkDay() !== lastDay) {
+      if (today() !== lastDay) {
         if (S.sel === lastDay) S.sel = today();
         if (S.night === lastDay) S.night = today();
         lastDay = today();
