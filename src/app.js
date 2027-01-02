@@ -367,15 +367,6 @@ window.__ps = performance.now(); // when the app's code starts: everything befor
     legsB: [0, 4, 2],
     core: [0, 1, 2],
   };
-  const EXPRESS_WHY = {
-    pushA: "Shoulder press, cable laterals, incline press.",
-    pullA: "Pull-ups, rows, single-arm pulldowns.",
-    legsA: "Squat, RDL, hanging leg raises.",
-    pushB: "Bench, dumbbell laterals, machine shoulder press.",
-    pullB: "Pulldowns, rows, ab wheel.",
-    legsB: "Leg press, machine laterals, leg curls.",
-    core: "Dead bug, side plank, Pallof press.",
-  };
   const MUSCLES = [
     ["Lats", "Lats & back", 1],
     ["Side delts", "Side delts", 1],
@@ -5181,7 +5172,7 @@ service cloud.firestore {
         HT.cd = 0;
         HT.t0 = now;
         SND.tick();
-        if (el) replaceCard(HT.k) || refreshToday();
+        if (el) refreshToday();
       } else if (el) el.querySelector("b").textContent = Math.ceil((HT.cd - now) / 1000);
       return;
     }
@@ -5226,7 +5217,7 @@ service cloud.firestore {
     };
     S.holdEdit = null;
     SND.tick();
-    replaceCard(k) || refreshToday();
+    refreshToday();
     htLoop();
   }
 
@@ -5242,9 +5233,7 @@ service cloud.firestore {
       H.cd = 0;
       H.t0 = Date.now();
       SND.tick();
-      if (!replaceCard(H.k)) {
-        refreshToday();
-      }
+      refreshToday();
       return;
     }
     const sec = Math.round((Date.now() - H.t0) / 1e3);
@@ -5254,9 +5243,7 @@ service cloud.firestore {
       if (!quiet) {
         toast("Too short to save. Tap Start to try again");
       }
-      if (!replaceCard(H.k)) {
-        refreshToday();
-      }
+      refreshToday();
       return;
     }
     const doc = ensureDay(d);
@@ -5277,9 +5264,7 @@ service cloud.firestore {
         };
         SND.tick();
       }
-      if (!replaceCard(H.k)) {
-        refreshToday();
-      }
+      refreshToday();
       if (HT) {
         htLoop();
       }
@@ -5299,14 +5284,10 @@ service cloud.firestore {
     }
     if (st.ok) {
       touch("d" + d);
-      if (!replaceCard(H.k)) {
-        refreshToday();
-      }
+      refreshToday();
       return;
     }
-    if (!replaceCard(H.k)) {
-      refreshToday();
-    }
+    refreshToday();
     const btn = view.querySelector(`.ex[data-card="${H.k}"] .set[data-i="${H.j}"] .chk`);
     if (btn && S.sel === d) {
       toggleSet(btn);
@@ -5324,7 +5305,7 @@ service cloud.firestore {
     if (a === "hstop") return hStop();
     if (a === "hed") {
       S.holdEdit = S.holdEdit === `${k}|${j}|${sd}` ? null : `${k}|${j}|${sd}`;
-      replaceCard(k) || refreshToday();
+      refreshToday();
       setTimeout(() => {
         const i = document.querySelector(`[data-hed="${k}|${j}|${sd}"]`);
         if (i) i.focus();
@@ -5336,9 +5317,8 @@ service cloud.firestore {
       return hStart(k, j, sd);
     }
     if (a === "hedone") {
-      const kk = (S.holdEdit || "").split("|")[0];
       S.holdEdit = null;
-      return replaceCard(kk) || refreshToday();
+      return refreshToday();
     }
   }
   // typing a time by hand
@@ -5389,13 +5369,9 @@ service cloud.firestore {
       figs: true,
       confetti: true,
       intro: true,
-      scroll: true,
-      swipe: true,
-      simple: true,
       tabs: null,
       hide: [],
       freeze: true,
-      layout: "timeline",
     },
   };
   function SET() {
@@ -5680,7 +5656,7 @@ service cloud.firestore {
     } else {
       delete root.dataset.bg;
     }
-    root.dataset.lay = st.ui.layout === "list" || st.ui.layout === "tiles" ? st.ui.layout : "timeline";
+    root.dataset.lay = "timeline";
     const v = bgTn(palVals(st), st);
     const css = (a, g) =>
       `--push:${a[0]};--pull:${a[1]};--legs:${a[2]};--core:${a[3]};--bg:${g[0]};--surface:${g[1]};--surface-2:${g[2]};--line:${g[3]};--eqpad:${g[4]};`;
@@ -8222,8 +8198,6 @@ service cloud.firestore {
     if (S.sel === t) return;
     const fwd = S.sel < t;
     S.sel = t;
-    S.edit = false;
-    S.open.clear();
     render(false);
     scrollTo(0, 0);
     if (!REDUCED) view.classList.add(fwd ? "swipe-l" : "swipe-r");
@@ -8490,35 +8464,7 @@ service cloud.firestore {
   // a rest day: no exercises, the weigh-in stays
   const restRing = () =>
     `<div class="ring rest-ring" aria-hidden="true"><svg class="i" viewBox="0 0 24 24">${TAB_DEF.sleep[1]}</svg></div>`;
-  function restBody(d) {
-    const doc = dayDoc(d),
-      avg = weekAvgBW(mondayOf(d));
-    return `<section class="card small muted rest-c" style="--c:var(--core)">Rest days are part of the plan: muscle is built while you recover. A walk, stretching or nothing at all are all fine.</section>
-    <section class="card"><div class="field"><div><div class="sec-t" style="margin:0">Morning weight</div>
-      <div class="small muted">After the toilet, before eating${avg ? ` · week avg <b class="num">${avg.toFixed(1)}</b> kg` : ""}</div></div>
-      <div style="display:flex;align-items:center"><input class="in" id="bw" data-f="bw" inputmode="decimal" placeholder="${(() => {
-        const pv = bwSeries()
-          .filter((x) => x.date < d)
-          .pop();
-        return pv ? kg(pv.v) : "kg";
-      })()}" value="${doc && doc.bw != null ? kg(doc.bw) : ""}" aria-label="Body weight in kg"><span class="unit">kg</span></div></div></section>`;
-  }
 
-  function modeBar(t) {
-    const e = wkOf(t);
-    const s = TYPES[e.type];
-    const a = isExpress(t);
-    const n = expWeeks().includes(mondayOf(t));
-    const o = travelOn(t);
-    return `<div class="tbar mode" style="--c:${s}"><div class="seg" role="group" aria-label="Workout length">
-        <button data-act="mode" data-v="full" aria-pressed="${!a}">Full</button><button data-act="mode" data-v="express" aria-pressed="${a}">Express</button></div>
-        <span class="tb-r"><button class="linkb" data-act="progedit">Edit plan</button><button class="linkb" data-act="edit">${S.edit ? "Done" : "Reorder"}</button></span></div>
-      <div class="tbar chips" style="--c:${s}"><button class="tchip ${n ? "on" : ""}" data-act="expweek" aria-pressed="${n}"><span class="tick">${IC.check}</span>Exam week</button>
-        <button class="tchip ${o ? "on" : ""}" data-act="travel" aria-pressed="${o}"><span class="tick">${IC.check}</span>Travel</button>
-        <button class="tchip ${sickOn(t) ? "on" : ""}" data-act="sickopen" aria-pressed="${sickOn(t)}" style="--c:var(--sick)"><span class="tick">${IC.check}</span>Sick</button></div>
-      ${a ? `<p class="small muted exp-note"><b style="color:var(--fg)">Express \xB7 about ${e.light ? 8 : 25} min.</b> ${expWhy(t)}${n ? " On for this whole week." : ""}</p>` : ""}
-      ${o ? `<p class="small muted exp-note"><b style="color:var(--fg)">Travel mode.</b> ${e.light ? "Nothing to change today: it's all body weight." : `Dumbbells, a bench and body weight only.${travSum(t)} On until you switch it off.`}</p>` : ""}`;
-  }
 
   const setsShort = (t, e, s) => {
     const a = setsText(t, e, s);
@@ -8546,7 +8492,6 @@ service cloud.firestore {
             )
             .join(" \xB7 ");
 
-  const notTiles = () => SET().ui.layout !== "tiles";
 
   const trackOn = () => SET().style === "track";
 
@@ -13701,56 +13646,7 @@ service cloud.firestore {
     requestAnimationFrame(r);
   }
 
-  const IC_MORE =
-    '<svg class="i" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18.5" cy="12" r="1.4"/></svg>';
 
-  function vTodayTL(t, e) {
-    const s = wkOf(t);
-    const a = phase(t);
-    const n = dayDoc(t);
-    const o = counts(t);
-    const i = TYPES[s.type];
-    const l = today();
-    const r = isExpress(t);
-    const c = expWeeks().includes(mondayOf(t));
-    const d = travelOn(t);
-    const p = injOn(t);
-    const h = [
-      r && "Express",
-      c && "Exam week",
-      d && "Travel",
-      sickOn(t) && "Sick",
-      p && p + " injury",
-    ].filter(Boolean);
-    let f = `<section class="tlh" style="--c:${i}"><div class="tlh-t"><div class="tlh-l">${a.w >= 1 ? "Week " + a.w : "Before week 1"} \xB7 ${s.light ? "Optional" : a.label.split(" \xB7 ")[0]}</div>
-      <h2>${s.name}</h2><div class="tlh-m"><span id="bmeta">${bannerMeta(t)}</span>${h.map((m) => `<span class="tlh-tag">${escH(m)}</span>`).join("")}</div></div>
-      <button class="tlh-o" data-act="dayopts" aria-label="Day options: express, travel, exam week, sick, edit plan">${IC_MORE}</button>
-      <div class="tlh-p"><div class="tlh-bar"><i id="tlbar" style="width:${o.tot ? ((o.ok / o.tot) * 100).toFixed(1) : 0}%"></i></div><span class="small muted"><b class="num" id="rok">${o.ok}/${o.tot}</b> sets</span></div>
-      ${tmrHTML(t)}</section>`;
-    f += feelCard(t) + e + sickDayCard(t) + injCard(t);
-    f += `<div id="exlist" class="exlist tlist">${exList(t)}</div>`;
-    if (t === l) {
-      f += CZ_zone(t);
-    }
-    (() => {
-      const q = tlNote(t);
-      if (t === l || q) {
-        f += `<div class="tday">${t === l ? '<div class="lbl tday-h">Your day</div>' : ""}${q}${t === l ? tlStats(t) : ""}</div>`;
-      }
-    })();
-    if (t !== l) {
-      const m = weekAvgBW(mondayOf(t));
-      f += `<section class="card"><div class="field"><div><div class="sec-t" style="margin:0">Morning weight</div>
-      <div class="small muted">After the toilet, before eating${m ? ` \xB7 week avg <b class="num">${m.toFixed(1)}</b> kg` : ""}</div></div>
-      <div style="display:flex;align-items:center"><input class="in" id="bw" data-f="bw" inputmode="decimal" placeholder="${m ? m.toFixed(1) : "\u2013"}" value="${n && n.bw != null ? kg(n.bw) : ""}" aria-label="Body weight in kg"><span class="unit">kg</span></div></div></section>`;
-    }
-    if (MQ.matches && motionPref() === "system") {
-      f =
-        motionNote() +
-        f;
-    }
-    return f;
-  }
 
   function CZ_on(t) {
     return SET().coach !== "off" && t >= today() && !isDone(t);
@@ -14396,11 +14292,6 @@ service cloud.firestore {
       : "";
   }
 
-  // the last set of an exercise closes its card, so its question moves to the top of the next one
-  function feelPend(t, k) {
-    const l = S.lastTick;
-    return l && l.d === t && l.k !== k && Date.now() - l.at < 10 * 60000 ? feelRow(t, l.k, l.i) : "";
-  }
 
   function feelRowDom(row, d, k, i) {
     const ex = row.closest(".ex");
@@ -14486,21 +14377,8 @@ service cloud.firestore {
     }
   }
 
-  function feelDraw(k) {
-    if (focusOn()) {
-      return fxDraw();
-    }
-    const y = scrollY;
-    if (!k) {
-      render(false);
-      scrollTo(0, y);
-      return;
-    }
-    const c = view.querySelector(`.ex[data-card="${k}"]:not(.fold) .cz-ef`);
-    if (!c || !replaceCard(k)) {
-      flipList();
-    }
-  }
+  // the screen after an answer about how you feel
+  const feelDraw = () => (focusOn() ? fxDraw() : render(false));
 
   // what the end answer means for next time
   function feelEndTxt(d) {
@@ -14566,17 +14444,6 @@ service cloud.firestore {
     return p.length ? `Today: ${p.join(", ")}` : "Today: same weights as last time";
   }
 
-  function feelCard(t) {
-    if (SET().coach === "off" || t !== wkDay() || isDone(t) || wkOf(t).light || wkOf(t).rest) {
-      return "";
-    }
-    return (
-      feelEasy(t) +
-      (counts(t).ok || (liveNow(t) && (dayDoc(t) || {}).feel)
-        ? ""
-        : `<section class="card feel" style="--c:${TYPES[wkOf(t).type]}"><b>How do you feel today?</b><div class="feel-b">${feelBtns("feelday", "", (dayDoc(t) || {}).feel || 0)}</div><p>${feelLine(t)}</p></section>`)
-    );
-  }
 
   function feelEasy(t) {
     const on = easyOn(t);
@@ -15331,53 +15198,6 @@ service cloud.firestore {
     return `${had} Next: <b class="num">${CZ_wf(P.l, g.nx.w)} × ${g.nx.r}</b>${c < 0 ? ", lighter to stay in the range" : c > 0 ? ", heavier because that was easy" : ""}.`;
   }
 
-  // exercise cards: after a ticked, unticked or corrected set, the boxes of the sets to come and the coach line follow,
-  // without redrawing the card
-  function CZ_sync(d, k) {
-    const card = view.querySelector(`.ex[data-card="${k}"]:not(.fold)`);
-    const it = card && !focusOn() ? plan(d).find((x) => x.k === k) : null;
-    if (!it || it.ex.chk) {
-      return;
-    }
-    const arr = ((dayDoc(d) || {}).ex || {})[k] || [];
-    card.querySelectorAll(".sets .set").forEach((row) => {
-      const j = +row.dataset.i;
-      if (arr[j] && arr[j].ok) {
-        return;
-      }
-      const g = setGoal(d, it, j);
-      for (const f of ["w", "r"]) {
-        const inp = row.querySelector(`[data-f="${f}"]`);
-        if (inp) {
-          inp.placeholder = g[f];
-        }
-      }
-      const di = row.querySelector('[data-f="dw"]');
-      if (di) {
-        const q = dropGoal(d, it, j, (arr[j] || {}).w);
-        di.placeholder = q.w != null ? kg(q.w) : "kg";
-      }
-    });
-    const box = card.querySelector(".cz-x");
-    const P = box && CZ_on(d) ? CZ_plan(d, it) : null;
-    if (!P) {
-      return;
-    }
-    const txt = CZ_live(d, P);
-    let el = box.querySelector(".cz-live");
-    if (!txt) {
-      if (el) {
-        el.remove();
-      }
-      return;
-    }
-    if (!el) {
-      el = document.createElement("p");
-      el.className = "cz-live";
-      box.insertBefore(el, box.querySelector(":scope > details:last-child"));
-    }
-    el.innerHTML = txt;
-  }
 
   function CZ_body(P) {
     return `<div class="cz-b"><p><b>Why</b>${P.why}</p><p><b>How</b>${P.how}</p><p><b>Goal</b>${P.goal}</p>${P.basis ? `<p class="cz-src">${P.basis}</p>` : ""}</div>`;
@@ -15400,19 +15220,6 @@ service cloud.firestore {
     return `<div class="cz-x" style="--k:${P.c}">${P.g ? `<p class="cz-lt">Last time (${fDM(P.g.date)}): <b class="num">${setsLine(P.g.sets.slice(0, 4), P.l)}</b>${P.skip ? ` · <span class="fe-w">${fDM(P.skip)} was weak, skipped</span>` : ""}</p>` : ""}<div class="cz-h"><span class="cz-tag">${COACH_IC && COACH_IC.star ? `<svg class="i" viewBox="0 0 24 24">${COACH_IC.star}</svg>` : ""}Coach</span><b>${co ? "Today: " + co.sub : P.head}</b>${co ? '<span class="cz-ok">Applied</span>' : P.opts.length ? '<span class="cz-q">Pick one</span>' : ""}</div>${co ? `<details class="cz-d cz-chg"><summary>Change</summary>${opt}</details>` : opt}${lv ? `<p class="cz-live">${lv}</p>` : ""}<details class="cz-d"><summary>Why, how and goal</summary>${CZ_body(P)}</details></div>`;
   }
 
-  function CZ_row(t, s) {
-    if (!CZ_on(t)) {
-      return "";
-    }
-    const o = CZ_opt(t, s);
-    if (o) {
-      return ` <span class="cz-arr">→ ${o.sub}</span>`;
-    }
-    const P = CZ_plan(t, s);
-    return P && P.opts.length && P.rec !== "keep"
-      ? ` <span class="cz-pend">${P.opts.find((x) => x.id === P.rec).label}?</span>`
-      : "";
-  }
 
   function CZ_pick(e) {
     const [k, id] = String(e.dataset.v).split("|");
@@ -16079,15 +15886,9 @@ service cloud.firestore {
             : `Add to ${escH(peName(S.pe.lib.k))}`
         : a === "plfix"
           ? "Swap for 4 weeks"
-          : a === "swppick"
-            ? focusOn()
-              ? S.sel === today()
-                ? "Do it today instead"
-                : "Do it this day instead"
-              : "Choose this one"
-            : on
-              ? ""
-              : "Choose this one";
+          : a !== "swppick" && on
+            ? ""
+            : "Choose this one";
     const act = document.activeElement;
     if (act && act.blur) act.blur(); // the keyboard of the search goes away
     sh.style.setProperty("--c", $("#sheet").classList.contains("show") ? $("#sheet").style.getPropertyValue("--c") : TYPES[wkOf(S.sel).type] || "var(--pull)");
@@ -16185,7 +15986,7 @@ service cloud.firestore {
 <div class="swap-btns"><button class="btn sm" data-act="swapset" data-v="${i}" data-m="day">${t === today() ? "Just today" : "Just this day"}</button><button class="btn sm ghost" data-act="swapset" data-v="${i}" data-m="always">Every time</button></div>`;
     }
     const cnt = libList().reduce((n, [, ids]) => n + ids.length, 0);
-    return `<div class="swap-ed"><div class="swp-h"><span class="lbl">Instead of ${escH(SWP_sn(a.n))}</span><button class="linkb" data-act="swapcancel">Cancel</button></div>${top}<button class="swp-more" data-act="swpmore"><span>${sel ? "Choose another exercise" : "Choose an exercise"}<small>Search all ${cnt} exercises</small></span><svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button></div>`;
+    return `<div class="swap-ed">${top}<button class="swp-more" data-act="swpmore"><span>${sel ? "Choose another exercise" : "Choose an exercise"}<small>Search all ${cnt} exercises</small></span><svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button></div>`;
   }
 
   function SWP_sheet() {
@@ -16198,7 +15999,7 @@ service cloud.firestore {
     e.classList.add("full");
     e.style.setProperty("--c", TYPES[wkOf(S.sel).type] || "var(--pull)");
     e.innerHTML = `<div class="grab" style="margin-top:8px"></div><div class="sheet-h swp-sh"><span class="lbl">Instead of ${escH(SWP_sn(st.an || ""))}</span><button class="linkb" data-act="close">Cancel</button></div>
-<h2 class="g-title">Choose an exercise</h2><p class="g-lead">${focusOn() ? "Tap one to do it today instead." : "Tap one, then pick Just today or Every time."} ${XP_HINT()}</p>
+<h2 class="g-title">Choose an exercise</h2><p class="g-lead">Tap one, then pick Just today or Every time. ${XP_HINT()}</p>
 <div class="pl-s"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><input class="in" data-swq type="search" value="${escH(st.q || "")}" placeholder="Search ${cnt} exercises" aria-label="Search exercises" autocomplete="off" enterkeyhint="search"></div>
 <div class="pl-ch" id="swp-ch">${SWP_chips(st)}</div>
 <div class="pl-l" id="swp-l">${SWP_rows(st)}</div>`;
@@ -16281,7 +16082,7 @@ service cloud.firestore {
       S.fxK = it ? it.k : null;
       S.fxTap = !!it;
     }
-    flipList();
+    render(false);
     refreshToday();
     toast(`${SWP_sn(r.n)} ${al ? "from now on" : a === today() ? "for today" : "for this day"}`);
   }
@@ -16313,17 +16114,16 @@ service cloud.firestore {
       p.sel = e.dataset.v;
       p.q = "";
       if (focusOn()) {
-        closeSheet();
-        S.fxK = null;
-        SWP_set({ dataset: { v: n, m: "day" } });
+        // your choice comes back on the card, with Just today / Every time
+        $("#sheet").classList.remove("full");
+        S.px = { c: "ex", k: slotEx(a, n).id + "@" + n, p: "swap", now: S.px && S.px.now };
+        pxDraw(true);
         return true;
       }
       if ($("#sheet").classList.contains("show")) {
         closeSheet();
       }
-      if (!replaceCard(slotEx(a, n).id + "@" + n)) {
-        flipList();
-      }
+      render(false);
       setTimeout(() => {
         const d = $(".swap-ed");
         if (!d) {
@@ -16591,30 +16391,23 @@ service cloud.firestore {
           load: "",
         };
       }
-      let load = "";
-      const tp = document.createElement("template");
-      tp.innerHTML = exCard(d, wkOf(d), it, list.indexOf(it), doc, list, false);
-      const row = tp.content.querySelector(`.set[data-i="${j}"]`);
-      if (row) {
-        const w = row.querySelector('[data-f="w"]');
-        const r = row.querySelector('[data-f="r"]');
-        const c = row.querySelector(".chk-txt");
-        if (c) {
-          load = c.textContent.trim();
-        } else if (w && r) {
-          const wv = (w.value || w.placeholder || "").trim();
-          const rv = (r.value || r.placeholder || "").trim();
-          const W =
-            !wv || wv === "kg"
-              ? ""
-              : ex.bw
-                ? /^\+?0$/.test(wv)
-                  ? "Body weight"
-                  : "+" + wv.replace(/^\+/, "") + " kg"
-                : wv + " kg";
-          const R = !rv || rv === "reps" ? "" : rv + " reps";
-          load = W && R ? W + " \xD7 " + R : W || R;
-        }
+      // what you typed for that set, else the weight and reps it starts with
+      const st = done[j] || {};
+      const g = ex.chk || holdOf(ex) ? null : setGoal(d, it, j);
+      let load = ex.chk && !holdOf(ex) ? `${ex.r}${ex.per ? " " + ex.per : ""}` : "";
+      if (g) {
+        const wv = st.w != null ? (ex.bw ? "+" : "") + kg(st.w) : g.w;
+        const rv = st.r != null ? String(st.r) : g.r;
+        const W =
+          !wv || wv === "kg"
+            ? ""
+            : ex.bw
+              ? /^\+?0$/.test(wv)
+                ? "Body weight"
+                : "+" + wv.replace(/^\+/, "") + " kg"
+              : wv + " kg";
+        const R = !rv || rv === "reps" ? "" : rv + " reps";
+        load = W && R ? W + " \xD7 " + R : W || R;
       }
       return {
         name,
@@ -16883,187 +16676,11 @@ service cloud.firestore {
     return `<div class="tlcs" style="--n:${r}">${l}</div>`;
   }
 
-  function tlFlow(t, e, s, a, n) {
-    const o = TYPES[e.type];
-    const i = t === wkDay() && !isDone(t);
-    const st = i && (tmrState(t) !== "none" || counts(t).ok > 0);
-    const l = (h) =>
-      ((s && s.ex && s.ex[h.k]) || []).slice(0, setsFor(t, h.ex, h.k)).filter((f) => f && f.ok).length;
-    const r = '<svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-    const c = '<svg class="i" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></svg>';
-    const d = a.map((h, f) => {
-      const m = h.ex;
-      const y = h.k;
-      const g = setsFor(t, m, y);
-      const w = l(h);
-      const k = !h.skip && w === g;
-      const b = h === n && st;
-      const nx = h === n && i && !st;
-      const F = escH(m.n.split(" (")[0]);
-      const L = m.ss && !h.skip ? a.find((E) => E.i === m.ss - 1 && !E.skip && ssOnX(m, E.ex)) || null : null;
-      const A = !h.skip && (b || S.open.has(y));
-      const T = [
-        "tln",
-        k ? "done" : "",
-        h.skip ? "sk" : "",
-        b ? "now" : "",
-        nx ? "nx" : "",
-        A ? "open" : "",
-        L ? "tss" : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
-      const M = `<span class="tln-d" aria-hidden="true">${k ? r : b ? "<i></i>" : `<b>${f + 1}</b>`}</span>`;
-      let I;
-      if (h.skip) {
-        I = `<div class="tln-r"><span class="tln-t"><span class="nm">${F}</span><span class="sb">${h.auto === "travel" ? "Not in travel mode" : h.auto === "injury" ? "Skipped for your injury" : "Skipped today"}</span></span><button class="linkb" data-act="${h.auto ? "keepslot" : "unskip"}" data-v="${h.i}">${h.auto ? "Do it anyway" : "Bring back"}</button></div>`;
-      } else if (A) {
-        I =
-          (!b && !k
-            ? `<button class="linkb tln-x" data-act="tlclose" data-v="${y}"><svg class="i" viewBox="0 0 24 24"><path d="M6 14.5l6-6 6 6"/></svg>Close</button>`
-            : "") + exCard(t, e, h, f, s, a, b);
-      } else if (k) {
-        const E = ((s && s.ex && s.ex[y]) || []).slice(0, g);
-        I = `<button class="tln-r" data-act="expand" data-v="${y}" aria-label="${F}, done. Open it to change a set"><span class="tln-t"><span class="nm">${F}</span><span class="sb num">${setsShort(m, E, g)}</span></span>${E.some((v) => v && v.pr) ? '<span class="tln-pr">Record</span>' : ""}</button>`;
-      } else {
-        const E = m.chk ? null : lastBefore(m.id, t);
-        I = `<button class="tln-r" data-act="tlopen" data-v="${y}" aria-label="${F}, ${w} of ${g} sets. Open"><span class="tln-t"><span class="nm">${F}</span><span class="sb">${g} \xD7 ${m.r}${m.per ? " " + m.per : ""}${w ? ` \xB7 ${w} done` : ""}${E && E.top && E.top.w ? ` \xB7 last <span class="num">${kg(E.top.w)}</span> kg` : ""}${CZ_row(t, h)}</span>${L ? `<span class="tln-ss">Superset with ${escH(L.ex.n.split(" (")[0].toLowerCase())}</span>` : ""}</span><span class="tln-go">${c}</span></button>`;
-      }
-      return `<div class="${T}" data-k="${y}">${M}<div class="tln-b">${I}</div></div>`;
-    });
-    const p = `<div class="tln fin${isDone(t) ? " done" : ""}" data-k="fin"><span class="tln-d" aria-hidden="true">${isDone(t) ? r : '<svg class="i" viewBox="0 0 24 24"><path d="M6 21V4.5h11l-2.2 4 2.2 4H6"/></svg>'}</span><div class="tln-b"><div id="finwrap">${finBtn(t)}</div></div></div>`;
-    return `<div class="tlx" data-cur="${i && n ? n.k : ""}" style="--c:${o}">${d.join("")}${p}</div>`;
-  }
 
-  function restInline(t) {
-    const e = document.querySelector("#exlist .tlr");
-    const s = $("#timer");
-    const a =
-      T && notTiles() && S.tab === "today" && T.hx && T.hx.d === S.sel
-        ? document.querySelector("#exlist .tln.now .ex")
-        : null;
-    const n = a ? [...a.querySelectorAll(".sets .set")] : [];
-    if (!a || !n.length) {
-      if (e) {
-        e.remove();
-      }
-      s.classList.remove("inl");
-      return;
-    }
-    let o = e;
-    if (!o) {
-      o = document.createElement("div");
-      o.className = "tlr";
-      o.innerHTML =
-        '<svg viewBox="0 0 38 38" aria-hidden="true"><circle class="trk" cx="19" cy="19" r="15"/><circle class="val" cx="19" cy="19" r="15"/></svg><span class="tlr-t"><b class="num"></b><small></small></span><button data-act="t15" aria-label="Add 15 seconds">+15 s</button><button data-act="tskip"></button>';
-      if (!REDUCED && o.animate) {
-        o.animate(
-          [
-            {
-              opacity: 0,
-              transform: "scale(.92) translateY(-6px)",
-            },
-            {
-              opacity: 1,
-              transform: "none",
-            },
-          ],
-          {
-            duration: 420,
-            easing: "cubic-bezier(.3,1.4,.5,1)",
-          },
-        );
-      }
-    }
-    const i = n.filter((f) => f.classList.contains("ok")).pop();
-    if (i) {
-      if (i.nextElementSibling !== o) {
-        i.after(o);
-      }
-    } else if (n[0].previousElementSibling !== o) {
-      n[0].before(o);
-    }
-    const l = Math.ceil(t / 1e3);
-    const r = o.querySelector("b");
-    const c = o.querySelector("small");
-    const x = !!T.over && !T.hx.fixed;
-    const d = x ? extraTxt() : `${Math.floor(l / 60)}:${pad(l % 60)}`;
-    const p = T.hx.fixed ? T.label : (x ? "Extra rest \xB7 " : "Rest \xB7 ") + T.label;
-    o.classList.toggle("over", x);
-    const q = o.querySelector('[data-act="tskip"]');
-    const h = x ? "Hide" : "Skip";
-    if (q.textContent !== h) {
-      q.textContent = h;
-    }
-    if (r.textContent !== d) {
-      r.textContent = d;
-    }
-    if (c.textContent !== p) {
-      c.textContent = p;
-    }
-    o.querySelector(".val").style.strokeDashoffset = (94.2 * (1 - t / (T.total * 1e3))).toFixed(1);
-    o.style.setProperty("--rp", Math.max(0, Math.min(1, t / (T.total * 1e3))).toFixed(3));
-    s.classList.toggle("inl", fullyVisible(o));
-  }
-
-  function fullyVisible(o) {
-    const h = o.getBoundingClientRect();
-    const t = $(".top");
-    const b = $(".tabs-in") || $(".tabs");
-    const y0 = t ? t.getBoundingClientRect().bottom : 0;
-    const y1 = b ? b.getBoundingClientRect().top : innerHeight;
-    return h.top >= y0 - 8 && h.bottom <= y1 + 8;
-  }
-
-  {
-    let t = 0;
-    addEventListener(
-      "scroll",
-      () => {
-        if (!(t || !T)) {
-          t = requestAnimationFrame(() => {
-            t = 0;
-            const e = document.querySelector("#exlist .tlr");
-            if (T && e) {
-              $("#timer").classList.toggle("inl", fullyVisible(e));
-            }
-          });
-        }
-      },
-      {
-        passive: true,
-      },
-    );
-  }
 
   const motionNote = () =>
     '<section class="card motion-note" style="--c:var(--pull)"><p class="small">Your iPhone has <b>Reduce Motion</b> on, so the exercise animations and effects are paused.</p><button class="btn" data-act="motion" data-v="on" style="width:auto;padding:0 16px;height:42px;font-size:14px">Turn on</button></section>';
 
-  function openDayOpts() {
-    const t = S.sel;
-    const e = wkOf(t);
-    const s = phase(t);
-    const a = $("#sheet");
-    const n = a.classList.contains("show");
-    a.classList.remove("full");
-    a.style.setProperty("--c", TYPES[e.type]);
-    if (SET().ui.simple) {
-      const isT = t === today();
-      const top = `${sickDayCard(t)}${injCard(t)}${isT ? yrToday() : ""}${isT && MQ.matches && motionPref() === "system" ? motionNote() : ""}`;
-      a.innerHTML = `<div class="grab"></div><div class="dayopts dayfx"><h2>${isT ? "Your day" : fShort(t)}</h2>${top}${isT ? `${tlStats(t)}${sickNow() && !isDone(t) ? "" : coachCard()}` : ""}
-        ${e.rest ? "" : `<h3>${escH(e.name)}</h3>${modeBar(t)}<div class="fx-mg">${injOn(t) ? "" : `<button class="fx-g" data-act="injopen">Injury</button>`}<button class="fx-g" data-act="vs" data-v="1">Versus</button>${S.full ? "" : `<button class="fx-g wide" data-act="fxfull">All the details${IC.right}</button>`}${restartBtn(t)}</div>`}
-        ${e.rest && !S.full ? `<button class="fx-g wide" data-act="fxfull" style="margin-top:16px">All the details${IC.right}</button>` : ""}
-        <button class="linkb" data-act="close">Close</button></div>`;
-      if (!n) showSheet();
-      return;
-    }
-    a.innerHTML = `<div class="grab"></div><div class="dayopts"><h2 class="sec-t" style="margin-bottom:4px">${e.name} \xB7 ${fShort(t)}</h2><p class="small muted" style="margin-bottom:14px">${e.light ? e.tip : s.note}</p>${modeBar(t)}
-    ${restartBtn(t) ? `<button class="btn ghost" data-act="wkreset" style="margin-top:16px">${restartTxt(t)}</button>` : ""}
-    <button class="btn ghost" data-act="close" style="margin-top:${restartBtn(t) ? 10 : 16}px">Done</button></div>`;
-    if (!n) {
-      showSheet();
-    }
-  }
 
   // a level or a perfect week you just reached: shown once Today is on the screen
   function checkUps() {
@@ -17087,98 +16704,15 @@ service cloud.firestore {
   function vToday() {
     if (vsOn()) return vsPage();
     S.vs = null; // another day opens on its workout, and so does this one when you come back
-    if (focusOn()) {
-      setHeader("Today", fShort(S.sel));
-      return vFocus();
-    }
-    S.fxM = null;
-    const d = S.sel;
-    const wk = wkOf(d);
-    const ph = phase(d);
-    const doc = dayDoc(d);
-    const c = counts(d);
-    const col = TYPES[wk.type];
-    const t = today();
-    setHeader(d === t ? "Today" : d < t ? "Looking back" : "Coming up", fShort(d));
-    const live = liveNow(d);
-    S.liveK = d + "|" + live;
-    let h = strip(d) + vsSwitch(0) + lateW(d);
-    let c2 = "";
-    if (d === t) {
-      if (IN_SAFARI) {
-        c2 +=
-          '<section class="card ds-safari small"><b>This is Safari, not your app.</b> Data here is separate from the app on your home screen. Open the app from your home screen to see your workouts.</section>';
-      }
-      c2 += yrToday();
-      if (!(notTiles() && !wk.rest)) {
-        c2 += sickNow() && !isDone(t) ? "" : coachCard();
-      }
-      checkUps();
-    }
-    if (notTiles() && !wk.rest) {
-      return h + vTodayTL(d, c2);
-    }
-    h += c2;
-    h += `<section class="banner${live ? " mini" : ""}" style="--c:${col}"><div class="bt">
-      <div class="lbl">${ph.w >= 1 ? "Week " + ph.w : "Before week 1"} \xB7 ${wk.rest ? "Rest" : wk.light ? "Optional" : ph.label.split(" \xB7 ")[0]}</div>
-      <h2>${wk.name}</h2><div class="focus">${wk.focus}</div>
-      <div class="meta" id="bmeta">${bannerMeta(d)}</div></div>${wk.rest ? restRing() : ring(c.ok, c.tot)}
-      ${wk.rest ? "" : tmrHTML(d)}
-      <p class="bnote">${wk.light ? wk.tip : ph.note}</p></section>`;
-    if (wk.rest) {
-      return h + restBody(d);
-    }
-    h +=
-      feelCard(d) +
-      sickDayCard(d) +
-      injCard(d) +
-      (sickOn(d) && !isDone(d)
-        ? ""
-        : live
-          ? questCard(d).replace('class="card quest ', 'class="card quest mini ')
-          : questCard(d));
-    const sl = sleepH(doc && doc.sleep);
-    if (d === t && sl != null && sl < 6 && !wk.light) {
-      h += `<section class="card ready" style="--c:var(--warn)"><span class="pill">Short night \xB7 ${fH(sl)}</span><p class="small" style="margin-top:8px">Keep every set at the easy end of today's RIR and skip the to-failure sets. Recovery beats one hard session.</p></section>`;
-    }
-    const exp = isExpress(d);
-    const weekExp = expWeeks().includes(mondayOf(d));
-    const trav = travelOn(d);
-    const tb = modeBar(d);
-    if (!live) {
-      h += tb;
-    }
-    h += `<div id="exlist" class="exlist">${exList(d)}</div>`;
-    if (live) {
-      h += `<div class="tb-after">${tb}</div>`;
-    }
-    const plain = !trav && !injOn(d) && !(doc && ((doc.skip && doc.skip.length) || doc.order));
-    if (!wk.light && !exp && plain) {
-      h += `<section class="card small muted" style="--c:${col}"><span class="hint">Time saver</span> \xB7 ${wk.tip}</section>`;
-    }
-    const avg = weekAvgBW(mondayOf(d));
-    h += `<section class="card"><div class="field"><div><div class="sec-t" style="margin:0">Morning weight</div>
-      <div class="small muted">After the toilet, before eating${avg ? ` \xB7 week avg <b class="num">${avg.toFixed(1)}</b> kg` : ""}</div></div>
-      <div style="display:flex;align-items:center"><input class="in" id="bw" data-f="bw" inputmode="decimal" placeholder="${(() => {
-        const pv = bwSeries()
-          .filter((x) => x.date < d)
-          .pop();
-        return pv ? kg(pv.v) : "kg";
-      })()}" value="${doc && doc.bw != null ? kg(doc.bw) : ""}" aria-label="Body weight in kg"><span class="unit">kg</span></div></div></section>`;
-    h += `<div id="finwrap">${finBtn(d)}</div>`;
-    if (MQ.matches && motionPref() === "system") {
-      h =
-        motionNote() +
-        h;
-    }
-    return h;
+    setHeader("Today", fShort(S.sel));
+    return vFocus();
   }
   /* ================= focus mode =================
      Today with only what you need to lift: before (names + how you feel), one set at a time with big numbers, the rest
-     timer with one question, and the end. It draws the same workout as the normal screen (same log, timer, coach), so
-     you can switch at any moment. Settings: ui.simple = this is the main screen, for every day of the week.
-     Around the workout: the week, one line when something matters (fxInfo), and "..." with the rest of the day
-     (openDayOpts): how you slept, protein, weight, coach, express, sick... and the detailed screen (S.full). */
+     timer with one question, and the end. It is the only Today screen.
+     Around the workout: the week, and one line when something matters (fxInfo). There is no "..." menu: you tap the thing
+     itself. The name of the day (or the clock, once you started) opens the card of the workout, and the name of an
+     exercise opens its card: see pxDay and pxEx. */
   const FX_IC = {
     focus:
       '<svg class="i" viewBox="0 0 24 24"><path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"/><circle cx="12" cy="12" r="2.6"/></svg>',
@@ -17189,8 +16723,8 @@ service cloud.firestore {
     link: '<svg class="i" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3.1-3.1a4 4 0 0 0-5.7-5.7L12 6.3"/><path d="M14 10a4 4 0 0 0-5.7 0l-3.1 3.1a4 4 0 0 0 5.7 5.7L12 17.7"/></svg>',
   };
 
-  // S.full: you opened the detailed screen from here (until you go back, change tab or close the app)
-  const focusOn = () => !!SET().ui.simple && !S.full && !vsOn() && S.tab === "today" && !S.edit;
+  // Today is this screen, unless Versus is open
+  const focusOn = () => S.tab === "today" && !vsOn();
 
   // which of the screens to draw
   function fxMode(d) {
@@ -17273,7 +16807,7 @@ service cloud.firestore {
       const ok = on.includes(String(i));
       return `<li><button data-act="fxwstep" data-v="${i}" aria-pressed="${ok}"${/^<b/.test(x) ? ' class="big"' : ""}><i>${IC.check}</i><span>${x}</span></button></li>`;
     });
-    return `${fxHead(d, true)}<div class="fx-mid"><div class="fx-top"><h1 class="fx-ex">${fxName(it)}</h1><p class="fx-wh">${IC.flame || ""}<b>Warm up first</b></p>${fxExtra(d)}</div>
+    return `${fxHead(d, true)}<div class="fx-mid"><div class="fx-top"><button class="fx-ex" data-act="pxex" data-v="${it.k}">${fxName(it)}${PX_IC.down}</button><p class="fx-wh">${IC.flame || ""}<b>Warm up first</b></p>${fxExtra(d)}</div>
       <div class="fx-warm">${rows.length ? `<ul>${rows.join("")}</ul>` : ""}<p>${w.t}</p></div>
       <div class="fx-wf"><button class="fx-go" data-act="wu" data-v="${it.k}">${IC.check}Warm-up done</button><button class="linkb" data-act="fxwskip" data-v="${it.k}">Skip it</button></div></div>`;
   }
@@ -17300,12 +16834,9 @@ service cloud.firestore {
         ? `<button class="fx-b fx-bk" data-act="fxback" aria-label="Go back to change a set you did">${FX_IC.back}</button>`
         : "";
     const left = live
-      ? `<div class="fx-clk"><b class="num" id="fx-clock">${fmtDur(sessionMs(dayDoc(d)) || 0)}</b><span id="fx-n">${fxLeft(c.tot - c.ok)}</span></div>`
+      ? `<button class="fx-clk" data-act="pxday" aria-label="Your workout: pause, finish, and more"><b class="num" id="fx-clock">${fmtDur(sessionMs(dayDoc(d)) || 0)}</b>${PX_IC.down}<span id="fx-n">${fxLeft(c.tot - c.ok)}</span></button>`
       : `<div class="fx-clk"><b>${fShort(d)}</b></div>`;
-    const more =
-      live && !isDone(d)
-        ? `<button class="fx-b" data-act="fxmenu" aria-label="More: undo, swap, skip, finish, settings">${IC_MORE}</button>`
-        : `<button class="fx-b fx-set" data-act="sheet" data-s="${$("#sync").dataset.s}" aria-label="Settings">${FX_IC.gear}</button>`;
+    const more = live ? "" : `<button class="fx-b fx-set" data-act="sheet" data-s="${$("#sync").dataset.s}" aria-label="Settings">${FX_IC.gear}</button>`;
     return `<header class="fx-h${back ? " bk" : ""}">${back}${left}<div class="fx-hb">${fxLevel()}${more}</div></header>${live ? `<div class="fx-bar"><i style="width:${c.tot ? ((c.ok / c.tot) * 100).toFixed(1) : 0}%"></i></div>` : ""}`;
   }
 
@@ -17330,7 +16861,7 @@ service cloud.firestore {
       // a finished exercise opens to correct it, the others become the one to do now
       const ed = done || isDone(d) || (ok && d < wkDay());
       const ss = d < wkDay() ? "" : fxSs(d, it);
-      return `<li${ss ? ' class="fx-sl"' : ""}><button class="${on ? "on" : ""}${done ? " done" : ""}" data-act="${ed ? "fxed" : "fxpick"}" data-v="${it.k}"${on ? ' aria-current="true"' : ""}${ed ? ` aria-label="${fxName(it)}. Change its sets"` : ""}><i>${done ? IC.check : ""}</i><span>${fxName(it)}</span>${tag}${ed ? `<u>${IC.right}</u>` : ""}</button>${ss}</li>`;
+      return `<li${ss ? ' class="fx-sl"' : ""}><button class="${on ? "on" : ""}${done ? " done" : ""}" data-act="pxex" data-v="${it.k}"${on ? ' aria-current="true"' : ""}${ed ? ` aria-label="${fxName(it)}. Change its sets"` : ""}><i>${done ? IC.check : ""}</i><span>${fxName(it)}</span>${tag}${ed ? `<u>${IC.right}</u>` : ""}</button>${ss}</li>`;
     });
     return `<ul class="fx-names" style="--n:${rows.length}">${rows.join("")}</ul>`;
   }
@@ -17350,31 +16881,31 @@ service cloud.firestore {
     const L = [];
     const t = today();
     const wk = wkOf(d);
-    const add = (c, svg, b, txt) => L.push({ c, svg, b, txt });
+    const add = (c, svg, b, txt, sp) => L.push({ c, svg, b, txt, sp });
     const ic = (k) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${COACH_IC[k]}</svg>`;
     if (d === t && IN_SAFARI) add("var(--warn)", ic("warn"), "This is Safari", "open the app from your home screen");
     if (sickOn(d) && !isDone(d)) {
       const p = sickNow();
-      add("var(--sick)", SICK_SVG, p && d === t ? `Sick, day ${diffD(p.from, t) + 1}` : "Sick day", "your streak is safe");
+      add("var(--sick)", SICK_SVG, p && d === t ? `Sick, day ${diffD(p.from, t) + 1}` : "Sick day", "your streak is safe", 1);
     }
     const cur = injCur();
     const area = injOn(d);
-    if (d === t && cur && cur.to < t) add("var(--warn)", XT.inj, `Is your ${cur.area.toLowerCase()} better?`, "tap to answer");
+    if (d === t && cur && cur.to < t) add("var(--warn)", XT.inj, `Is your ${cur.area.toLowerCase()} better?`, "tap to answer", 1);
     else if (area && !wk.rest) {
       const p = plan(d);
       const n = p.filter((x) => x.ex.injS || x.ex.injL || x.auto === "injury").length;
-      add("var(--warn)", XT.inj, `${area} injury`, n ? `${n} exercise${n > 1 ? "s" : ""} changed` : "nothing today loads it");
+      add("var(--warn)", XT.inj, `${area} injury`, n ? `${n} exercise${n > 1 ? "s" : ""} changed` : "nothing today loads it", 1);
     }
     const sl = d === t && !isDone(d) && !wk.rest ? sleepH((dayDoc(d) || {}).sleep) : null;
     if (sl != null && sl < 6) add("var(--warn)", ic("moon"), `Short night, ${fH(sl)}`, "take it easy");
     if (phase(d).key === "deload" && !wk.rest && !easyOn(d)) add("var(--core)", ic("info"), phase(d).label.split(" \xB7 ")[0], "half the sets, same weights");
     const m = [isExpress(d) && "Express", expWeeks().includes(mondayOf(d)) && "Exam week", travelOn(d) && "Travel"].filter(Boolean);
-    if (m.length && !wk.rest) add("var(--c)", IC.ok, m.join(", "), bannerMeta(d));
+    if (m.length && !wk.rest) add("var(--c)", IC.ok, m.join(", "), bannerMeta(d), 1);
     if (!L.length) return "";
     // several at once share one line; the menu has them all
     const x = L[0];
     const txt = L.length > 1 ? L.map((y) => `<b>${y.b}</b>`).join(" \xB7 ") : `<b>${x.b}</b> \xB7 ${x.txt}`;
-    return `<button class="fx-in" data-act="dayopts" style="--f:${x.c}">${x.svg}<span>${txt}</span>${IC.right}</button>`;
+    return `<button class="fx-in" data-act="pxday" data-v="${L.some((y) => y.sp) ? "special" : ""}" style="--f:${x.c}">${x.svg}<span>${txt}</span>${IC.right}</button>`;
   }
 
   const lateW = (d) => {
@@ -17386,7 +16917,7 @@ service cloud.firestore {
   function fxDay(d) {
     const wk = wkOf(d);
     const info = fxInfo(d);
-    return `${fxHead(d, false)}<div class="fx-wkd">${strip(d)}</div><div class="fx-tt"><h1 class="fx-t">${wk.rest ? "Rest day" : escH(wk.name)}</h1><button class="fx-b fx-o" data-act="dayopts" aria-label="Your day: sleep, protein, weight, coach, express, sick, all the details">${IC_MORE}</button></div>${lateW(d)}${info ? `<div class="fx-info">${info}</div>` : ""}`;
+    return `${fxHead(d, false)}<div class="fx-wkd">${strip(d)}</div><div class="fx-tt"><button class="fx-t" data-act="pxday" aria-label="Your day and this workout">${wk.rest ? "Rest day" : escH(wk.name)}${PX_IC.down}</button></div>${lateW(d)}${info ? `<div class="fx-info">${info}</div>` : ""}`;
   }
 
   // the bottom of a day that isn't today
@@ -17399,7 +16930,7 @@ service cloud.firestore {
     if (isDone(d))
       return `<div class="fx-say"><span>${c.ok} sets${m != null ? ` in ${m} min` : ""}</span></div><button class="fx-g" data-act="fxsum">Summary</button>${back}`;
     if (d < t)
-      return `<div class="fx-say"><span>${c.ok ? `${c.ok} of ${c.tot} sets` : "Not done"}</span></div><button class="fx-g" data-act="fxfull">Log it now</button>${back}`;
+      return `<div class="fx-say"><span>${c.ok ? `${c.ok} of ${c.tot} sets` : "Not done"}</span></div>${c.ok ? `<button class="fx-g" data-act="fin">Finish workout</button>` : ""}<p class="fx-q">Tap an exercise to log its sets</p>${back}`;
     return `<div class="fx-say"><span>${d === realDay() ? WDL[dow(d)] : d === addD(t, 1) ? "Tomorrow" : `In ${diffD(t, d)} days`} \xB7 ${escH(bannerMeta(d))}</span></div>${back}`;
   }
 
@@ -17460,6 +16991,11 @@ service cloud.firestore {
     if (ex.injL) return `Go light for your ${escH(String(ex.injL).toLowerCase())}, stop if it hurts`;
     const sk = ex.chk ? null : feelSkipped(ex.id, d);
     if (sk) return `<b class="fe-w">${fDM(sk)}</b> was a weak day, so it's skipped`;
+    const hurt = d === wkDay() && !ex.chk ? painOf(d, it) : null;
+    if (hurt && !hurt[0] && hurt[1].length) {
+      const x = hurt[1][hurt[1].length - 1];
+      return `<b class="fe-w">${painName(x.area)}</b> here on ${fDM(x.date)} \xB7 stop if it comes back`;
+    }
     const nt = notes()[ex.id];
     if (nt) return escH(nt);
     const P0 = !ex.chk && CZ_opt(d, it) ? CZ_plan(d, it) : null;
@@ -17496,7 +17032,7 @@ service cloud.firestore {
     // with a note to read, the superset switch shrinks to its chain, so Done always fits on the screen
     const note = snRow(d, k, j);
     const ss = fxSs(d, it, !note);
-    const top = `<div class="fx-top${note && ss ? " tight" : ""}"><h1 class="fx-ex">${fxName(it)}</h1><div class="fx-bn">${note ? ss : ""}${fxBoxes(j, n)}<button class="fx-nb" data-act="snote" data-v="${k}|${j}" aria-label="Note on set ${j + 1}">${XI.note}</button></div>${note}${note ? "" : ss}${fxExtra(d)}${line ? `<p>${line}</p>` : ""}</div>`;
+    const top = `<div class="fx-top${note && ss ? " tight" : ""}"><button class="fx-ex" data-act="pxex" data-v="${k}">${fxName(it)}${PX_IC.down}</button><div class="fx-bn${note && ss ? " tight" : ""}${n > 4 ? " many" : ""}"><div class="fx-bl"><button class="fx-nb" data-act="pxswp" data-v="${k}" aria-label="Swap ${fxName(it)}">${XT.swap}</button>${note ? ss : ""}</div><div class="fx-mb">${fxBoxes(j, n)}${xsets(d, k) < 3 ? `<button class="fx-pl" data-act="pxadd" data-v="${k}" aria-label="Add a set">${FX_IC.plus}</button>` : ""}</div><button class="fx-nb fx-nr" data-act="snote" data-v="${k}|${j}" aria-label="Note on set ${j + 1}">${XI.note}</button></div>${note}${note ? "" : ss}${fxExtra(d)}${line ? `<p>${line}</p>` : ""}</div>`;
     let mid;
     let btn = `<button class="fx-go chk" data-act="chk">${IC.check}Done</button>`;
     if (holdOf(ex)) {
@@ -17555,7 +17091,7 @@ service cloud.firestore {
     const head = holdOf(ex) || ex.chk ? "" : `<div class="fxe-h"><span></span><span>${ex.bw ? "kg added" : "kg"}</span><span>reps${ex.per ? " " + escH(ex.per) : ""}</span></div>`;
     return `<header class="fx-h"><div class="fx-clk"><b>Change a set</b><span id="fx-et">${fxEdRest()}</span></div></header>
       <div class="fx-mid"><div class="fxe-top">${go(all[at - 1], "", "Previous")}<h1 class="fx-ex">${fxName(it)}</h1>${go(all[at + 1], " nx", "Next")}</div>
-      ${holdOf(ex) ? `<div class="ex fx-hold" data-card="${k}"><div class="sets">${rows}</div></div>` : `<div class="fxe-l">${head}${rows}</div>`}${nb}
+      ${holdOf(ex) ? `<div class="ex fx-hold" data-card="${k}"><div class="sets">${rows}</div></div>` : `<div class="fxe-l">${head}${rows}</div>`}${pxAsk(d, k)}${nb}
       <button class="fx-go" data-act="fxedx">${live ? "Back to your workout" : `${IC.check}Done`}</button></div>`;
   }
 
@@ -17708,12 +17244,6 @@ service cloud.firestore {
     const H = document.documentElement.classList;
     H.toggle("fx", on);
     H.toggle("fx-live", on && ["warm", "set", "rest", "end", "edit"].includes(S.fxM));
-    const b = $("#fxbtn");
-    if (b) b.hidden = !(S.tab === "today" && (SET().ui.simple || S.sel === wkDay())) || vsOn();
-    if (b) {
-      b.classList.toggle("back", !!SET().ui.simple);
-      b.setAttribute("aria-label", SET().ui.simple ? "Back to the simple screen" : "Simple screen");
-    }
     if (!on) return;
     view.querySelectorAll(".fx-num input").forEach(fxPaint);
     // a long list opens on the exercise you're at
@@ -17784,86 +17314,322 @@ service cloud.firestore {
     $("#fx-15").disabled = !T;
   }
 
-  function fxToggle() {
-    if (SET().ui.simple) {
-      // the simple screen is your main screen: this only opens or closes the detailed one
-      S.full = !S.full && !S.edit;
-      S.fxEd = null;
-      S.edit = false;
-      S.fxM = null;
-      closeSheet();
-      scrollTo(0, 0);
-      render(S.full);
-      scrollTo(0, 0);
-      return syncStw();
-    }
-    // it was off in Settings: the button on the detailed screen makes it the main screen again
-    const on = true;
-    S.full = false;
-    setPath("ui.simple", on);
-    S.fxK = null;
-    S.fxM = null;
-    if (on) {
-      S.sel = wkDay();
-      S.edit = false;
-    }
-    scrollTo(0, 0);
-    render(!on);
-    scrollTo(0, 0);
-    syncStw();
-  }
 
-  function fxMenu() {
-    const d = S.sel;
-    const it = fxNext(d);
-    const doc = dayDoc(d);
+  /* ================= two cards instead of the "..." menus =================
+     Tap the day's name or the clock = the card of the workout (pxDay). Tap an exercise = the card of that exercise (pxEx).
+     S.px = {c: "day" | "ex", k: exercise, p: page inside the card}. Every tap inside a card redraws it. */
+  const PX_IC = {
+    down: '<svg class="i px-dn" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 9.5 12 15l5.5-5.5"/></svg>',
+    play: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10.2 8.8v6.4l5-3.2z"/></svg>',
+    pause: '<svg class="i" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>',
+  };
+  const pxRow = (act, v, l, val, cls = "") =>
+    `<button class="px-r ${cls}" data-act="${act}"${v === "" ? "" : ` data-v="${v}"`}><span>${l}</span><em>${val || ""}</em>${IC.right}</button>`;
+  const pxTop = (t, sub, back) =>
+    `<div class="grab"></div><div class="px-h">${back ? `<button class="fx-b" data-act="pxp" data-v="" aria-label="Back">${FX_IC.back}</button>` : ""}<div><h2>${t}</h2>${sub ? `<p>${sub}</p>` : ""}</div>`;
+
+  function pxOpen(o) {
+    S.px = o;
+    pxDraw(true);
+  }
+  function pxDraw(top) {
     const e = $("#sheet");
-    const B = (m, t) => `<button class="fx-g" data-act="fxm" data-v="${m}">${t}</button>`;
-    // back to the warm-up, as long as set 1 isn't done
-    const wu = it && S.fxM === "set" && !okSetsOf(doc, it.k).length && wuText(d, it, true);
-    const any = Object.keys((doc && doc.ex) || {}).some((k) => okSetsOf(doc, k).length);
-    const st = stwState(doc);
-    // the question of the last set, when the rest ended before you answered it
-    const l = S.lastTick && S.lastTick.d === d && S.fxM !== "rest" && SET().coach !== "off" && !wkOf(d).light ? S.lastTick : null;
-    const q = l && ((doc.ex || {})[l.k] || [])[l.i];
-    const A = q && q.ok && !(q.h && !q.ha) ? feelAsk(d, l.k, l.i) : null;
-    const ask = A
-      ? `<div class="fx-ask"><p class="fx-q">${escH(A.q)}</p><div class="feel-b">${feelBtns("feelset", l.k + "|" + l.i, A.v)}</div></div>`
-      : "";
+    const o = S.px;
+    if (!o) return;
+    const open = [...e.querySelectorAll(".px details")].map((x) => x.open);
+    const y = e.scrollTop;
     e.classList.remove("full");
-    e.style.setProperty("--c", TYPES[wkOf(d).type]);
-    e.innerHTML = `<div class="grab"></div><div class="fx-menu">${ask}${it ? `<h2 class="sec-t">${fxName(it)}</h2>` : ""}<div class="fx-mg">${wu ? B("warm", "Show the warm-up") : ""}${it ? B("demo", "How to do it") + B("swap", "Swap") + B("later", "Do it later") + B("skip", "Skip it") : ""}${any ? B("undo", "Undo last set") : ""}${it ? B("xset", "Add a set") : ""}<button class="fx-g" data-act="vs" data-v="1">Versus</button>${B(st === "run" ? "pause" : "go", st === "run" ? "Pause" : "Resume")}${B("fin", "Finish workout")}<button class="fx-g" data-act="fxfull">All the details</button><button class="fx-g" data-act="sheet">Settings</button>${restartBtn(d, !!it === any)}</div><button class="linkb" data-act="close">Close</button></div>`;
-    showSheet();
+    e.style.setProperty("--c", TYPES[wkOf(S.sel).type]);
+    const h = o.c === "ex" ? pxEx() : pxDay();
+    if (!h) return closeSheet();
+    e.innerHTML = `<div class="px">${h}</div>`;
+    if (!top) e.querySelectorAll(".px details").forEach((x, i) => (x.open = !!open[i]));
+    e.scrollTop = top ? 0 : y;
+    figScan(e);
+    if (!e.classList.contains("show")) showSheet();
   }
 
-  // untick the last set you did, with its numbers still there to correct
-  function fxUndo() {
-    const d = S.sel;
-    const doc = ensureDay(d);
-    const l = fxLast(d);
-    const q = l && (doc.ex[l[0]] || [])[l[1]];
-    if (!q) return;
-    q.ok = false;
-    for (const f of ["pr", "dk", "h", "ha", "tg", "df", "pf", "t", "t2"]) delete q[f];
-    S.lastTick = null;
-    S.fxR = null;
-    S.fxK = l[0];
-    feelFresh(d);
-    endTimer();
-    touch("d" + d);
-    fxDraw();
-    toast("Set undone. Change it, then tap Done");
+  function pxSpecial(d) {
+    const on = [expWeeks().includes(mondayOf(d)) && "Exam week", travelOn(d) && "Travel", sickOn(d) && "Sick", injOn(d) && `${injOn(d)} injury`].filter(Boolean);
+    return on.join(", ");
   }
 
-  function fxAct(a, b) {
+  function pxAsk(d, k) {
+    if (SET().coach === "off" || d !== wkDay() || isDone(d) || wkOf(d).light) return "";
+    const arr = ((dayDoc(d) || {}).ex || {})[k] || [];
+    const l = { i: arr.reduce((m, y, j) => (y && y.ok ? j : m), -1) };
+    const A = l.i < 0 ? null : feelAsk(d, k, l.i);
+    return A ? `<div class="fx-ask"><p class="fx-q">${escH(A.q)}</p><div class="feel-b">${feelBtns("feelset", k + "|" + l.i, A.v)}</div></div>` : "";
+  }
+
+  function pxDay() {
     const d = S.sel;
-    if (a === "fxmenu") return fxMenu();
-    if (a === "fxfull") return fxToggle();
-    if (a === "fxpick") {
-      S.fxK = b.dataset.v;
+    const p = S.px.p;
+    const wk = wkOf(d);
+    const live = liveNow(d);
+    const doc = dayDoc(d);
+    const isT = d === today();
+    const name = escH(wk.rest ? "Rest day" : wk.name);
+    if (p === "special") {
+      const sw = (act, l, t, on) => `<button class="px-r tall" data-act="${act}" role="switch" aria-checked="${!!on}"><span>${l}<small>${t}</small></span><b class="px-sw${on ? " on" : ""}"></b></button>`;
+      return `${pxTop("Anything special?", "The workout adapts, and goes back to normal after", true)}</div>${sickDayCard(d)}${injCard(d)}
+        <div class="px-l">${sw("expweek", "Exam week", "Short workouts all week", expWeeks().includes(mondayOf(d)))}${sw("travel", "Travel", travelOn(d) && !wkOf(d).light ? `Dumbbells, a bench and body weight.${travSum(d)}` : "Dumbbells, a bench and body weight", travelOn(d))}${sw("sickopen", "Sick", "Rest, your streak is safe", sickOn(d))}${sw("injopen", "Injury", "Changes what loads the sore spot", injOn(d))}</div>`;
+    }
+    if (p === "list") {
+      const P = plan(d);
+      return `${pxTop("Exercises", "Move them when a machine is busy. For this day only", true)}</div>
+        <div class="px-l">${P.map(
+          (it, j) => `<div class="px-r er${it.skip ? " sk" : ""}"><span>${fxName(it)}${it.skip ? "<small>Skipped</small>" : ""}</span>${
+            it.skip
+              ? `<button class="linkb" data-act="${it.auto ? "keepslot" : "unskip"}" data-v="${it.i}">Bring back</button>`
+              : `<button class="fx-r" data-act="up" data-v="${it.i}" aria-label="Move up"${j ? "" : " disabled"}><svg class="i" viewBox="0 0 24 24"><path d="M6 14.5l6-6 6 6"/></svg></button><button class="fx-r" data-act="down" data-v="${it.i}" aria-label="Move down"${j < P.length - 1 ? "" : " disabled"}><svg class="i" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></button>`
+          }</div>`,
+        ).join("")}${doc && doc.order ? pxRow("resetorder", "", "Back to the usual order", "", "blue") : ""}${pxRow("progedit", "", "Change the plan for every week", "", "blue")}</div>`;
+    }
+    if (p === "coach") return `${pxTop("Coach", "", true)}</div>${tlNote(d)}${CZ_zone(d)}`;
+    const ph = phase(d);
+    const c = counts(d);
+    const st = stwState(doc);
+    const gear = live ? `<button class="fx-b px-g" data-act="sheet" aria-label="Settings">${FX_IC.gear}</button>` : "";
+    const top = live
+      ? `${pxTop(name, `<b class="num">${fmtDur(sessionMs(doc) || 0)}</b> · ${c.tot - c.ok} sets left`)}${gear}</div>
+        <div class="px-2"><button class="fx-g" data-act="pxpause" data-v="${st === "run" ? "pause" : "go"}">${st === "run" ? PX_IC.pause + "Pause" : SW_PLAY + "Resume"}</button><button class="fx-g" data-act="pxfin">${IC.check}Finish</button></div>`
+      : `${pxTop(name, wk.rest ? "" : `${ph.w >= 1 ? "Week " + ph.w + " · " : ""}${ph.label.split(" · ")[0]}`)}</div>${isT ? yrToday() + (MQ.matches && motionPref() === "system" ? motionNote() : "") + tlStats(d) : ""}`;
+    const seg = `<div class="px-r"><span>Length${isExpress(d) ? `<small>About ${wk.light ? 8 : 25} min</small>` : ""}</span><div class="seg" role="group" aria-label="Workout length"><button data-act="mode" data-v="full" aria-pressed="${!isExpress(d)}">Full</button><button data-act="mode" data-v="express" aria-pressed="${isExpress(d)}">Express</button></div></div>`;
+    const sp = pxSpecial(d);
+    const n = plan(d).filter((x) => !x.skip).length;
+    const sk = plan(d).length - n;
+    const cz = !isDone(d) && !wk.light && SET().coach !== "off" ? feelLine(d).replace(/^Today: /, "") : "";
+    return `${top}<div class="px-l">${wk.rest ? "" : seg}${pxRow("pxp", "special", "Anything special?", sp || "No", sp ? "warn" : "")}${wk.rest ? pxRow("progedit", "", "Change the plan", "") : pxRow("pxp", "list", "Exercises", `${n}${sk ? `, ${sk} skipped` : ""}`)}${!wk.rest && SET().coach !== "off" && isT ? pxRow("pxp", "coach", "Coach", cz) : ""}${d < today() ? `<div class="px-r"><span>Morning weight</span><div class="px-st"><input class="in" data-f="bw" inputmode="decimal" placeholder="kg" value="${doc && doc.bw != null ? kg(doc.bw) : ""}" aria-label="Body weight in kg"></div></div>` : ""}${live ? "" : pxRow("vs", "1", "Versus", "Play")}</div>${isT ? "" : tlNote(d)}${!wk.rest && hasWork(d) ? `<button class="linkb px-rs" data-act="wkreset">${restartTxt(d)}</button>` : ""}`;
+  }
+
+  // the plateau doctor: no progress for a while, and what to do about it
+  function plNote(d, it) {
+    const ex = it.ex;
+    const doc = dayDoc(d);
+    if (d !== today() || isDone(d) || wkOf(d).light || !["build", "push"].includes(phase(d).key)) return "";
+    if (okSetsOf(doc, it.k).length >= setsFor(d, ex, it.k) || (doc && doc.plw && doc.plw[it.k] != null)) return "";
+    const pl = plateauOf(ex, d);
+    if (!pl) return "";
+    let fx;
+    let bt;
+    if (pl.fix === "reset") {
+      const W = plReset(ex, pl.last.top.w);
+      fx = `<b>Drop 10% and build back.</b> Today: <b class="num">${kg(W)} kg</b> on every set (last time ${kg(pl.last.top.w)} kg), every rep clean. Then add weight as usual: most people pass their old best within 3 to 4 sessions.`;
+      bt = `Use ${kg(W)} kg today`;
+    } else {
+      if (pl.fix === "reps") {
+        fx = `<b>Change the rep range for 3 weeks.</b> Go heavier for <b class="num">${lowRange(ex.r)}</b> reps instead of ${ex.r}${ex.bw ? ", with a little added weight (a belt or a dumbbell between your feet)" : ""}. Then come back to ${ex.r}: you're usually stronger there.`;
+        bt = "Switch for 3 weeks";
+      } else {
+        fx = `<b>Swap the exercise for 4 weeks.</b> Do <b>${pl.sw.n}</b> instead, same sets and reps, then come back. A new movement often restarts the old one.`;
+        bt = "Swap for 4 weeks";
+      }
+    }
+    return `<div class="pl-note"><svg class="i" viewBox="0 0 24 24"><path d="M6 3.5v5a4 4 0 0 0 8 0v-5"/><path d="M10 12.5v2a4.5 4.5 0 0 0 9 0v-2"/><circle cx="19" cy="10.5" r="2"/></svg>
+    <div><span class="lbl">Plateau doctor</span><p>No progress in ${pl.stuck} sessions. ${fx}</p>
+    <div class="pl-b"><button class="btn sm" data-act="plfix" data-v="${it.k}">${bt}</button>${pl.fix !== "reset" && pl.fix !== "reps" ? `<button class="linkb" data-act="xpv" data-v="${pl.sw.id}">See it</button>` : ""}<button class="linkb" data-act="plsnooze" data-v="${ex.id}">Not now</button></div></div></div>`;
+  }
+  // the plates to put on each side of the bar
+  function platesOf(d, it) {
+    const W = BARBELL[it.ex.id] ? workWeight(d, it) : null;
+    return W ? `${plateText(W).replace("Per side: ", "")}<small>${BARBELL[it.ex.id]}</small>` : "";
+  }
+
+  // pain flagged on an exercise in the last 4 weeks: [today's, the earlier ones]
+  const painOf = (d, it) => [((dayDoc(d) || {}).pain || {})[it.k], painLog(it.ex.id).filter((x) => x.date < d && x.date >= addD(d, -28))];
+  // what to do about it, on the page "Something hurts?"
+  function painNote(d, it) {
+    const ex = it.ex;
+    const [pn, prev] = painOf(d, it);
+    if (!pn && !prev.length) return "";
+    const n = prev.length + (pn ? 1 : 0);
+    const last = prev[prev.length - 1];
+    const other = ex.travel || ex.injS || ex.alt ? null : ex.sw;
+    const area = pn || last.area;
+    const msg =
+      n >= 2
+        ? `<b>Pain flagged ${n} times in 4 weeks.</b> ${other ? `Swap to <b>${other}</b>. ` : ""}If it keeps coming back, get it checked by a physio or doctor.`
+        : pn
+          ? `<b>${painName(pn)} flagged today.</b> ${other ? `If it comes back next time, swap to <b>${other}</b>.` : "Go lighter next time, or use injury mode."}`
+          : `You flagged ${painName(last.area).toLowerCase()} here on ${fDM(last.date)}. ${other ? `If it comes back, swap to <b>${other}</b>.` : "Stop if it comes back."}`;
+    return `<div class="pain-note"><svg class="i" viewBox="0 0 24 24"><path d="M12 4.5l8.5 14.5h-17z"/><path d="M12 10v4.5M12 17v.2"/></svg><p>${msg}</p>${INJ[area] && !injOn(d) && d >= today() ? `<span class="pn-b"><button class="linkb" data-act="injopen" data-a="${area}">Injury mode</button></span>` : ""}</div>`;
+  }
+
+  function pxEx() {
+    const d = S.sel;
+    const it = plan(d).find((x) => x.k === S.px.k);
+    if (!it || it.skip) return "";
+    const { ex, k } = it;
+    const p = S.px.p;
+    const doc = dayDoc(d);
+    const note = notes()[ex.id];
+    if (p === "note")
+      return `${pxTop("My note", `Comes back every time you do ${fxName(it).toLowerCase()}`, true)}</div><input class="in px-in" id="note-${ex.id}" data-note="${ex.id}" maxlength="80" placeholder="Seat 4, wide grip, pin 3" value="${(note || "").replace(/"/g, "&quot;")}"><button class="fx-go" data-act="pxp" data-v="">${IC.check}Save</button>`;
+    if (p === "swap") {
+      S.swapEdit = d + ":" + it.i;
+      return `${pxTop("Swap", `Instead of ${fxName(it).toLowerCase()}`, true)}</div>${SWP_ed(d, it.i, wkOf(d).ex[it.i], ex)}`;
+    }
+    const pn = doc && doc.pain && doc.pain[k];
+    if (p === "pain")
+      return `${pxTop("Where does it hurt?", "You get a reminder next time", true)}</div>${painNote(d, it)}<div class="px-ch">${PAIN_AREAS.map((a) => `<button class="fx-g" data-act="pxpain" data-v="${k}" data-a="${a}" aria-pressed="${pn === a}">${a}</button>`).join("")}</div>${pn ? `<button class="linkb px-rs" data-act="painclear" data-v="${k}">It's fine, remove</button>` : ""}`;
+    const n = setsFor(d, ex, k);
+    const nx = xsets(d, k);
+    const ok = okSetsOf(doc, k).length;
+    const live = liveNow(d);
+    const open = !isDone(d);
+    const cur = live && fxNext(d);
+    const isCur = cur && cur.k === k;
+    const P = plan(d);
+    const pos = P.indexOf(it);
+    const ib = (act, v, ic, l, dis) => `<button data-act="${act}" data-v="${v}"${dis ? " disabled" : ""}><i>${ic}</i>${l}</button>`;
+    const icons = `<div class="px-ib">${ib("pxdemo", it.i, PX_IC.play, "How to")}${ib("pxp", "swap", XT.swap, "Swap", !open)}${ib("pxlater", it.i, XI.later, "Later", !open || ok >= n || pos >= P.length - 1)}${ib("pxskip", it.i, XI.skip, "Skip", !open || ok > 0)}</div>`;
+    let coach = "";
+    if (CZ_on(d) && SET().coach !== "off") {
+      const x = CZ_ex(d, it);
+      const pl = plNote(d, it);
+      const g = ex.chk ? null : setGoal(d, it, Math.min(ok, n - 1));
+      const today_ = g && num(g.w) != null ? `${ex.bw ? "+" : ""}${kg(num(g.w))} kg × ${g.r.replace("+", "")}` : "";
+      if (x || pl) coach = `<details class="px-d"><summary class="px-r"><span>Coach</span><em class="num">${pl ? "Stuck? A fix" : today_}</em>${IC.right}</summary>${pl}${x}</details>`;
+    }
+    const hs = ex.chk ? [] : exHistory(ex.id).filter((h) => h.date < d).slice(-3).reverse();
+    const last = hs.length ? `<div class="px-hs"><b>Last times</b>${hs.map((h) => `<p><span>${fDM(h.date)}</span><span class="num">${setsLine(h.sets, ex)}</span></p>`).join("")}</div>` : "";
+    if (coach) coach = coach.replace(/<\/details>$/, last + "</details>");
+    else if (last) coach = `<details class="px-d"><summary class="px-r"><span>Last times</span><em class="num">${setsLine(hs[0].sets, ex)}</em>${IC.right}</summary>${last}</details>`;
+    const wu = open && ok === 0 && wuText(d, it, (P.find((x) => !x.skip && !x.ex.chk) || it).k === k);
+    const sets = `<div class="px-r"><span>Sets</span><div class="px-st"><button class="fx-r" data-act="xsetdel" data-v="${k}" aria-label="One set less"${nx ? "" : " disabled"}>${FX_IC.minus}</button><b class="num">${n}</b><button class="fx-r" data-act="xset" data-v="${k}" aria-label="One more set"${nx < 3 ? "" : " disabled"}>${FX_IC.plus}</button></div></div>`;
+    const drop = dropOK(ex) && !wkOf(d).light && !dropEasy(d) ? `<button class="px-r" data-act="dropset" data-v="${k}" role="switch" aria-checked="${!!dropOn(d, ex, k)}"><span>Dropsets</span><b class="px-sw${dropOn(d, ex, k) ? " on" : ""}"></b></button>` : "";
+    const plates = platesOf(d, it);
+    const go = open && live && !isCur && ok < n ? `<button class="fx-go" data-act="pxgo" data-v="${k}">Do this one now</button>` : ok && !isCur || d < wkDay() ? `<button class="fx-go" data-act="pxed" data-v="${k}">${ok ? "Change its sets" : "Log its sets"}</button>` : "";
+    const hint = [`${n} × ${ex.r}${ex.per ? " " + ex.per : ""}`, effFor(d, ex), ex.rest && `rest ${ex.restL}`].filter(Boolean).join(" · ");
+    return `${pxTop(fxName(it), hint)}</div>${slotTag(ex)}${holdOf(ex) && open ? `<p class="px-n">${holdFoot(d, ex)}</p>` : ""}${icons}
+      <div class="px-l">${wu && isCur && !fxWarm(d, it) ? pxRow("pxwarm", k, "Warm-up", "Show again") : ""}${coach}${plates ? `<div class="px-r pl"><span>Plates per side</span><em class="num">${plates}</em></div>` : ""}${open ? sets + drop : ""}${pxRow("pxp", "note", "My note", note ? escH(note) : "Add")}${ex.chk ? "" : pxRow("pxp", "pain", "Something hurts?", pn || (painOf(d, it)[1].length ? "Check" : "No"), pn || painOf(d, it)[1].length ? "warn" : "")}</div>${go}`;
+  }
+
+  function pxAct(a, b) {
+    const d = S.sel;
+    const v = b.dataset.v;
+    if (a === "pxday") return pxOpen({ c: "day", p: v || "" });
+    if (a === "pxex") return pxOpen({ c: "ex", k: v, p: "" });
+    if (a === "pxswp") {
+      S.swpSt = null;
+      return pxOpen({ c: "ex", k: v, p: "swap", now: true });
+    }
+    if (a === "pxadd") {
+      const xs = (n) => {
+        const doc = ensureDay(d);
+        doc.xs = { ...(doc.xs || {}), [v]: Math.max(0, ((doc.xs || {})[v] || 0) + n) };
+        if (!doc.xs[v]) delete doc.xs[v];
+        touch("d" + d);
+        fxDraw();
+      };
+      S.fxK = v;
+      xs(1);
+      return toast("One more set added", () => xs(-1));
+    }
+    if (a === "pxp") {
+      S.px.p = v;
+      if (v === "swap") S.swpSt = null;
+      if (v === "coach") S.noteOpen = true;
+      if (!v) fxDraw();
+      pxDraw(true);
+      if (v === "note") setTimeout(() => $("#sheet .px-in") && $("#sheet .px-in").focus(), 60);
+      return;
+    }
+    if (a === "pxpain") {
+      const doc = ensureDay(d);
+      doc.pain = { ...(doc.pain || {}), [v]: b.dataset.a };
+      touch("d" + d);
+      S.px.p = "";
+      return pxDraw(true);
+    }
+    const done = () => {
+      S.px = null;
+      closeSheet();
+    };
+    if (a === "pxpause") {
+      stwAct(v === "pause" ? "stwpause" : "stwgo");
+      return pxDraw();
+    }
+    if (a === "pxfin") {
+      done();
+      return toggleFinish();
+    }
+    if (a === "pxgo") {
+      done();
+      S.fxK = v;
       S.fxTap = true;
       return fxDraw();
     }
+    if (a === "pxed") {
+      done();
+      S.fxEd = { d, k: v };
+      S.holdEdit = null;
+      return fxDraw();
+    }
+    if (a === "pxwarm") {
+      done();
+      const doc = ensureDay(d);
+      if (doc.wu) delete doc.wu[v];
+      S.fxWs = null;
+      S.fxR = null;
+      endTimer(); // the short rest after the warm-up
+      S.fxK = v;
+      touch("d" + d);
+      return fxDraw();
+    }
+    if (a === "pxdemo") return openDemo(wkKey(d), +v);
+    if (a === "pxclk") {
+      done();
+      return stwAct("stwreset");
+    }
+    done();
+    S.fxK = null;
+    if (a === "pxlater") return doLater(+v);
+    if (a === "pxskip") {
+      endTimer();
+      return setSkip(+v, true);
+    }
+  }
+  // what you change inside a card shows at once
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("#sheet .px [data-act]");
+    if (!b || /^(px|close|sheet|vs|wkreset|progedit|sickopen|injopen|gotab|bwq|xpv|swpmore|swapdemo|yropen|tlnote|rate)/.test(b.dataset.act)) return;
+    if (b.dataset.act === "swapset") {
+      const i = +b.dataset.v;
+      if (S.px && S.px.now) {
+        // straight from the Swap button of the set screen: back to the set
+        S.px = null;
+        return setTimeout(closeSheet, 0);
+      }
+      setTimeout(() => {
+        S.px = { c: "ex", k: slotEx(S.sel, i).id + "@" + i, p: "" };
+        pxDraw(true);
+      }, 0);
+      return;
+    }
+    setTimeout(() => S.px && $("#sheet.show .px") && pxDraw(), 0);
+  });
+
+  // a note or an older weight typed in a card is saved as you type
+  $("#sheet").addEventListener("input", (e) => {
+    const el = e.target;
+    if (!el.closest(".px")) return;
+    if (el.dataset.note) {
+      const nt = { ...notes() };
+      const v = el.value.trim();
+      if (v) nt[el.dataset.note] = v;
+      else delete nt[el.dataset.note];
+      S.docs.notes = nt;
+      touch("notes");
+    } else if (el.dataset.f === "bw") {
+      ensureDay(S.sel).bw = num(el.value);
+      touch("d" + S.sel);
+    }
+  });
+
+  function fxAct(a, b) {
+    const d = S.sel;
     if (a === "fxback" || a === "fxed") {
       const l = a === "fxed" ? [b.dataset.v] : fxLast(d);
       if (!l) return;
@@ -17911,46 +17677,6 @@ service cloud.firestore {
       inp.dispatchEvent(new Event("input", { bubbles: true }));
       return;
     }
-    if (a !== "fxm") return;
-    const m = b.dataset.v;
-    const it = fxNext(d);
-    if (m === "demo") return openDemo(wkKey(d), it.i);
-    if (m === "swap") {
-      S.swapEdit = d + ":" + it.i;
-      S.swpSt = null;
-      const base = wkOf(d).ex[it.i];
-      SWP_prep(d, base, it.ex);
-      return SWP_sheet();
-    }
-    closeSheet();
-    S.fxK = null;
-    if (m === "warm") {
-      const doc = ensureDay(d);
-      if (doc.wu) delete doc.wu[it.k];
-      S.fxWs = null;
-      S.fxK = it.k;
-      touch("d" + d);
-      return fxDraw();
-    }
-    if (m === "undo") return fxUndo();
-    if (m === "later") return doLater(it.i);
-    if (m === "skip") {
-      endTimer();
-      return setSkip(it.i, true);
-    }
-    if (m === "xset") {
-      const doc = ensureDay(d);
-      doc.xs = { ...(doc.xs || {}), [it.k]: ((doc.xs || {})[it.k] || 0) + 1 };
-      S.fxK = it.k;
-      touch("d" + d);
-      fxDraw();
-      return toast("One more set added");
-    }
-    if (m === "pause" || m === "go") {
-      stwAct(m === "pause" ? "stwpause" : "stwgo");
-      return toast(m === "pause" ? "Paused. Your next set starts it again" : "Clock running");
-    }
-    if (m === "fin") return toggleFinish();
   }
 
   /* session rating: energy + pump from 1 to 5 and a short note, on finished lifting days */
@@ -17982,12 +17708,6 @@ service cloud.firestore {
     <div class="qual" role="group" aria-label="${RATE[k][0]} 1 to 5">${[1, 2, 3, 4, 5].map((v) => `<button data-act="rate" data-k="${k}" data-v="${v}" data-d="${d}" aria-pressed="${r[k] === v}">${v}</button>`).join("")}</div></div>`,
       )
       .join("");
-  }
-  function rateCard(d) {
-    const wk = wkOf(d);
-    if (wk.light || !isDone(d)) return "";
-    return `<section class="card rate" style="--c:${TYPES[wk.type]};margin-bottom:12px"><h2 class="sec-t">How did it go?</h2>${rateRows(d)}
-    <input class="rate-note" data-rnote="${d}" maxlength="140" placeholder="Note (optional): slept badly, gym packed…" value="${escH(rateOf(d).note)}" aria-label="Note about this session"></section>`;
   }
   function setRate(b) {
     const d = b.dataset.d,
@@ -19250,7 +18970,6 @@ service cloud.firestore {
   // header badge: redrawn only when the level or its bar changes
   let LVK = "";
   /* Workout timer: starts with the first tick, stops when every exercise is done. Tap it for pause / reset. */
-  let STWR = 0;
   const fmtDur = (ms) => {
     const t = Math.floor(ms / 1000),
       h = Math.floor(t / 3600),
@@ -19359,73 +19078,6 @@ service cloud.firestore {
     }
     return doc && doc.done && doc.start && doc.end ? "past" : null;
   }
-  function tmrHTML(d) {
-    const st = tmrState(d),
-      pv = prevTime(d),
-      wk = wkOf(d);
-    if (!st)
-      return pv && d > today()
-        ? `<div class="tmr" id="tmr" data-s="hint" data-k="hint"><span class="tmr-i">${SW_IC}</span><div class="tmr-m"><div class="tmr-sub">Last ${wk.name}: <b class="num">${fMin(pv.ms)}</b></div></div></div>`
-        : `<div id="tmr" hidden data-k="-"></div>`;
-    const doc = dayDoc(d),
-      ms = sessionMs(doc) || 0,
-      live = st === "run" || st === "pause" || st === "idle";
-    const k = st + "|" + STWR + "|" + ((doc && doc.pms) || 0) + "|" + (pv ? pv.ms : 0);
-    const lab = {
-      none: "Ready",
-      run: "",
-      pause: "Paused",
-      idle: "Paused · no set for 30 min",
-      fin: "Workout time",
-      past: "Workout time",
-    }[st];
-    let sub = "",
-      bar = "";
-    if (st === "none")
-      return `<div class="tmr" id="tmr" data-s="none" data-k="${k}"><button class="tmr-go" data-act="stwstart">${SW_PLAY}<span>${wk.light ? "Start the session" : "Start workout"}</span></button>${pv ? `<span class="tmr-last">Last time<b class="num">${fmtDur(pv.ms)}</b></span>` : ""}</div>`;
-    else if (live) {
-      if (pv) {
-        const q = Math.min(1, ms / pv.ms);
-        bar = `<div class="tmr-bar ${ms > pv.ms ? "over" : ""}" id="tmr-bar"><i id="tmr-f" style="width:${(q * 100).toFixed(1)}%"></i></div>`;
-        sub = `Last time <b class="num">${fmtDur(pv.ms)}</b>`;
-      } else sub = "First timed " + wk.name;
-    } else {
-      const c = cmpTime(ms, pv);
-      sub = `<span class="tmr-c ${c.c}">${c.t}</span>${pv ? ` <span class="muted">(${fmtDur(pv.ms)})</span>` : ""}`;
-    }
-    const btns = live
-      ? `<div class="tmr-b">${st === "run" ? `<button class="tmr-btn" data-act="stwpause" aria-label="Pause the timer"><svg class="i" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button>` : `<button class="tmr-btn go" data-act="stwgo" aria-label="Resume the timer"><svg class="i" viewBox="0 0 24 24"><path d="M8 5.5l10 6.5-10 6.5z"/></svg></button>`}
-      <button class="tmr-btn ${STWR ? "warn" : ""}" data-act="stwreset" aria-label="${STWR ? "Tap again to reset to 0:00" : "Reset the timer"}">${STWR ? "Reset?" : `<svg class="i" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg>`}</button></div>`
-      : "";
-    return `<div class="tmr" id="tmr" data-s="${st}" data-k="${k}"><span class="tmr-i">${st === "fin" || st === "past" ? CK_IC : SW_IC}</span>
-    <div class="tmr-m"><div class="tmr-top"><b class="num" id="tmr-t">${fmtDur(st === "none" ? 0 : ms)}</b>${lab ? `<span class="tmr-l">${lab}</span>` : ""}</div>${bar}${sub ? `<div class="tmr-sub">${sub}</div>` : ""}</div>${btns}</div>`;
-  }
-  function patchTmr() {
-    if (S.tab !== "today") return;
-    liveCheck();
-    if (focusOn()) return fxTick();
-    const el = $("#tmr");
-    if (!el) return;
-    const d = S.sel;
-    const fresh = tmrHTML(d),
-      k = (fresh.match(/data-k="([^"]*)"/) || [])[1];
-    if (el.dataset.k !== k) {
-      el.outerHTML = fresh;
-      return;
-    }
-    const doc = dayDoc(d),
-      st = el.dataset.s;
-    if (!doc || !(st === "run" || st === "pause" || st === "idle")) return;
-    const ms = sessionMs(doc) || 0,
-      t = $("#tmr-t");
-    if (t) t.textContent = fmtDur(ms);
-    const pv = prevTime(d),
-      f = $("#tmr-f");
-    if (pv && f) {
-      f.style.width = (Math.min(1, ms / pv.ms) * 100).toFixed(1) + "%";
-      $("#tmr-bar").classList.toggle("over", ms > pv.ms);
-    }
-  }
   function syncStw() {
     const b = $("#stw");
     if (!b) return;
@@ -19433,27 +19085,21 @@ service cloud.firestore {
       doc = dayDoc(wd),
       st = stwState(doc);
     const show = st && (st !== "fin" || (S.tab === "today" && S.sel === wd));
-    patchTmr();
+    if (S.tab === "today") {
+      liveCheck();
+      if (focusOn()) fxTick();
+    }
     if (!show) {
       b.hidden = true;
       return;
     }
-    // on Today, while the banner's timer row is on screen, the header copy steps back.
-    // Measure and set "dim" before un-hiding, so the pill never flashes in and fades out.
-    const row = S.tab === "today" && S.sel === wd && $("#tmr");
-    let onScreen = false;
-    if (row && !row.hidden) {
-      const r = row.getBoundingClientRect();
-      onScreen = r.bottom > 70 && r.top < innerHeight;
-    }
     const wasHidden = b.hidden;
     if (wasHidden) {
       b.style.transition = "none";
-      b.classList.toggle("dim", onScreen);
       b.hidden = false;
       void b.offsetWidth;
       b.style.transition = "";
-    } else b.classList.toggle("dim", onScreen);
+    }
     b.dataset.s = st;
     const ms = sessionMs(doc);
     $("#stw-t").textContent = fmtDur(ms);
@@ -19467,7 +19113,7 @@ service cloud.firestore {
       "aria-label",
       `Workout time ${fmtDur(ms)}${st === "run" ? "" : st === "fin" ? ", finished" : ", paused"}. Tap to open the timer`,
     );
-    if (wasHidden && !onScreen && !REDUCED && b.animate)
+    if (wasHidden && !REDUCED && b.animate)
       b.animate(
         [
           { transform: "scale(.6)", opacity: 0 },
@@ -19488,22 +19134,12 @@ service cloud.firestore {
       }
       if (S.sel !== d) {
         S.sel = d;
-        S.edit = false;
-        S.open.clear();
         render(false);
       }
       scrollTo({
         top: 0,
         behavior: REDUCED ? "auto" : "smooth",
       });
-      setTimeout(() => {
-        const r = $("#tmr");
-        if (r) {
-          r.classList.remove("flash");
-          r.offsetWidth;
-          r.classList.add("flash");
-        }
-      }, 350);
       return;
     }
     if (a === "stwstart") {
@@ -19517,27 +19153,8 @@ service cloud.firestore {
       SND.tick();
       touch("d" + d);
       syncStw();
-      if (S.tab === "today" && S.sel === d) {
-        const bm = $("#bmeta");
-        if (bm) {
-          bm.textContent = bannerMeta(d);
-        }
-      }
       fightIntro(d);
-      if (S.tab === "today" && S.sel === d && notTiles()) {
-        setTimeout(
-          () => {
-            if (S.tab === "today") {
-              if (focusOn()) {
-                fxSync();
-                return;
-              }
-              flipList();
-            }
-          },
-          REDUCED ? 0 : 200,
-        );
-      }
+      if (S.tab === "today" && S.sel === d) setTimeout(fxSync, REDUCED ? 0 : 200);
       return;
     }
     if (!(!doc.start || doc.done)) {
@@ -19553,18 +19170,6 @@ service cloud.firestore {
         doc.last = now;
       }
       if (a === "stwreset") {
-        if (!STWR) {
-          STWR = 1;
-          clearTimeout(stwAct.t);
-          stwAct.t = setTimeout(() => {
-            STWR = 0;
-            syncStw();
-          }, 3e3);
-          syncStw();
-          return;
-        }
-        STWR = 0;
-        clearTimeout(stwAct.t);
         if (!(counts(d).ok > 0 || Object.keys(doc.wu || {}).length > 0)) {
           delete doc.start;
           delete doc.last;
@@ -19581,17 +19186,11 @@ service cloud.firestore {
           } else {
             delete doc.pz;
           }
-          toast("Timer reset to 0:00");
+          toast("The clock is back to 0:00");
         }
       }
       touch("d" + d);
       syncStw();
-      if (S.tab === "today" && S.sel === d) {
-        const bm = $("#bmeta");
-        if (bm) {
-          bm.textContent = bannerMeta(d);
-        }
-      }
     }
   }
   const SW_PLAY = '<svg class="i" viewBox="0 0 24 24"><path d="M8 5.5l10 6.5-10 6.5z"/></svg>';
@@ -19630,26 +19229,6 @@ service cloud.firestore {
       }
     } catch {}
   }, 2600);
-  addEventListener(
-    "scroll",
-    () => {
-      if (S.tab === "today") {
-        const b = $("#stw");
-        if (b && !b.hidden) {
-          const row = $("#tmr");
-          let on = false;
-          if (row && !row.hidden && S.sel === wkDay()) {
-            const r = row.getBoundingClientRect();
-            on = r.bottom > 70 && r.top < innerHeight;
-          }
-          b.classList.toggle("dim", on);
-        }
-      }
-    },
-    {
-      passive: true,
-    },
-  );
 
   function syncLevelBadge(t) {
     const b = $("#lvlbtn");
@@ -19708,9 +19287,30 @@ service cloud.firestore {
     }
   }
   /* What's new: shown once after an update (Settings → What's new lists the recent ones) */
-  const APP_VER = "2027-01-02a";
+  const APP_VER = "2027-01-02b";
 
   const NEWS = [
+    {
+      v: "2027-01-02b",
+      d: "2 Jan",
+      items: [
+        [
+          "var(--good)",
+          "No more \u22EF menus",
+          "Tap the thing itself. The name of the day, or the clock once you've started, opens your workout: pause, finish, Express, sick, travel, the order, the coach. The name of an exercise opens that exercise: how to do it, later, skip, the number of sets, your note.",
+        ],
+        [
+          "var(--pull)",
+          "Swap and \u201Cadd a set\u201D on the screen",
+          "Next to the boxes of your sets: the arrows swap the exercise, the + adds a set. To undo a set, tap the back arrow at the top left.",
+        ],
+        [
+          "var(--core)",
+          "The old detailed page is gone",
+          "Everything it did is in these two cards: last times, coach, dropsets, plates, pain, older days.",
+        ],
+      ],
+    },
     {
       v: "2027-01-02a",
       d: "2 Jan",
@@ -19831,7 +19431,7 @@ service cloud.firestore {
         [
           "var(--pull)",
           "Everything else is in the ⋯ button",
-          "Protein, sleep, weight, the coach, Express, Sick, Versus, and “All the details”, which opens the screen you had before. Prefer that one first? Settings, Workout screen.",
+          "Protein, sleep, weight, the coach, Express, Sick, Versus, and “All the details”, which opens the screen you had before.",
         ],
       ],
     },
@@ -20976,7 +20576,7 @@ service cloud.firestore {
       "var(--pull)",
       '<svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
       "One set at a time",
-      "Check the weight and the reps, lift, tap <b>Done</b>. <b>⋯</b> has the rest: undo, swap, skip, and the detailed screen with everything.",
+      "Check the weight and the reps, lift, tap <b>Done</b>. Tap the exercise\u2019s name for how to do it or to skip it, and the clock to pause or finish.",
     ],
     [
       "var(--push)",
@@ -21236,18 +20836,6 @@ service cloud.firestore {
     } catch (e) {}
     return true;
   }
-  function finBtn(d) {
-    const wk = wkOf(d),
-      col = TYPES[wk.type],
-      rs = hasWork(d) ? `<button class="linkb rs-l" data-act="wkreset">${restartTxt(d)}</button>` : "";
-    if (isDone(d))
-      return (
-        rateCard(d) +
-        `<button class="btn ghost" data-act="fin" style="--c:${col}"><span class="done-note">${IC.ok} ${wk.light ? "Core session" : "Workout"} complete</span></button>
-    <p class="small muted" style="text-align:center;margin-top:6px">Tap an exercise above to change its sets · tap here to reopen the workout</p>${rs}`
-      );
-    return `<button class="btn" data-act="fin" style="--c:${col}">${IC.check.replace("<svg", '<svg class="i" style="stroke:currentColor;stroke-width:2.4"')} Finish ${wk.light ? "session" : "workout"}</button>${rs}`;
-  }
   const BARBELL = { bpr: "If you use a barbell", hsq: "Back squat, 20 kg bar", rdl: "20 kg bar" };
   const PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
   function plateText(w) {
@@ -21489,7 +21077,7 @@ service cloud.firestore {
     if (el) el.blur();
     if (!ch || S.tab !== "today" || S.sel !== d) return;
     if (focusOn()) fxDraw();
-    else if (!replaceCard(k)) flipList();
+    else render(false);
   }
   document.addEventListener("input", (e) => {
     if (e.target.id === "snote" && S.sn) snSave(e.target.value);
@@ -21569,176 +21157,8 @@ service cloud.firestore {
     if (!p.length) return "No exercises yet";
     return `${live} exercises${sk ? ` · ${sk} skipped` : ""} · ${tm}`;
   }
-  const tilesOn = () => SET().ui.layout === "tiles";
-  const tileKey = (d, k) => d + "|" + k;
 
-  function tileGrid(d, wk, doc, p, cur) {
-    const col = TYPES[wk.type];
-    const live = d === wkDay() && !isDone(d);
-    const figs = SET().ui.figs;
-    const tot = p.length;
-    const lab = (m) => (MUSCLES.find((x) => x[0] === m) || [m, m || ""])[1];
-    const okOf = (it) =>
-      ((doc && doc.ex && doc.ex[it.k]) || []).slice(0, setsFor(d, it.ex, it.k)).filter((x) => x && x.ok)
-        .length;
-    const wide = p.map((it) => S.tile === tileKey(d, it.k) || (it === cur && live));
-    const fin = p.map(() => false);
-    for (let a = 0; a < tot;) {
-      if (wide[a]) {
-        a++;
-        continue;
-      }
-      let b = a;
-      for (; b < tot && !wide[b];) b++;
-      const run = p.slice(a, b);
-      const small =
-        run.every((it) => it.skip || okOf(it) === setsFor(d, it.ex, it.k)) && run.some((it) => !it.skip);
-      for (let i = a; i < b; i++) fin[i] = small;
-      a = b;
-    }
-    const no = (j) => `<span class="tl-no">${j + 1}</span>`;
-    const tiles = p.map((it, j) => {
-      const ex = it.ex;
-      const k = it.k;
-      const n = setsFor(d, ex, k);
-      const arr = (doc && doc.ex && doc.ex[k]) || [];
-      if (S.tile === tileKey(d, k)) {
-        return `<div class="tl-open" data-tile="${k}"><button class="linkb tl-x" data-act="tileclose" data-v="${k}"><svg class="i" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></svg>All exercises</button>${exCard(d, wk, it, j, doc, p, it === cur && live)}</div>`;
-      }
-      const okS = arr.slice(0, n).filter((x) => x && x.ok);
-      const ok = okS.length;
-      const done = !it.skip && ok === n;
-      const isC = it === cur && live;
-      const last = ex.chk ? null : lastBefore(ex.id, d);
-      const pr = okS.some((x) => x.pr);
-      const unit = `${ex.r}${ex.per ? " " + ex.per : ""}`;
-      const top = okS.filter((x) => x.w != null).sort((a, b) => b.w - a.w)[0];
-      const nm = ex.n.split(" (")[0];
-      let sub;
-      if (it.skip) {
-        sub =
-          it.auto === "travel"
-            ? "Not in travel mode"
-            : it.auto === "injury"
-              ? "Skipped for your injury"
-              : "Skipped today";
-      } else if (done) {
-        sub = `${pr ? '<span class="rec">Record</span> \xB7 ' : ""}${top ? `${kg(top.w)} kg${top.r != null ? " \xD7 " + top.r : ""}` : "Done"}`;
-      } else if (isC) {
-        const nw = last ? num(setGoal(d, it, ok).w) : null;
-        sub = `Next: ${nw ? kg(nw) + " kg \xD7 " : ""}${unit}`;
-      } else {
-        sub = `${n} \xD7 ${unit}${last && last.top && last.top.w ? ` \xB7 ${kg(last.top.w)} kg` : ""}`;
-      }
-      const hit = `<button class="tl-hit" data-act="tileopen" data-v="${k}" aria-label="${escH(nm)}, ${it.skip ? "skipped" : `${ok} of ${n} sets`}. Open"></button>`;
-      const chk = `<span class="tl-ok">${IC.check}</span>`;
-      const fig = figs && FIGS[ex.id] ? `<span class="tl-fig">${figSVG(ex.id)}</span>` : "";
-      if (fin[j]) {
-        return `<div class="tl sm ${done ? "done" : it.skip ? "sk" : ""}" data-tile="${k}" data-k="${k}">${hit}${done ? `<span class="tl-ok tl-okn">${IC.check}<i>${j + 1}</i></span>` : no(j)}<div style="min-width:0"><div class="tl-n">${escH(nm)}</div><div class="tl-s">${sub}</div></div></div>`;
-      }
-      const tag = it.skip
-        ? ""
-        : dropOn(d, ex, k)
-          ? '<span class="tl-tag">Dropsets</span>'
-          : ex.ss && p.some((B) => B.i === ex.ss - 1 && !B.skip && ssOnX(ex, B.ex))
-            ? (() => {
-                const mj = p.findIndex((x) => x.i === ex.ss - 1 && !x.skip);
-                return `<span class="tl-tag">${mj >= 0 ? `<span class="tl-tw">Superset w</span><span class="tl-tw2">W</span>ith ${mj + 1}` : "Superset"}</span>`;
-              })()
-            : "";
-      const pips = `<div class="tl-p" aria-hidden="true">${Array.from(
-        {
-          length: n,
-        },
-        (_, i) => `<i class="${i < ok ? "on" : i === ok && isC ? "nx" : ""}"></i>`,
-      ).join("")}</div>`;
-      const cnt = `<b class="num">${it.skip ? "\u2013" : ok}<small> / ${n}</small></b>`;
-      if (isC) {
-        let act = holdOf(ex)
-          ? `<button class="tl-log" data-act="tileopen" data-v="${k}">Open</button>`
-          : `<button class="tl-log" data-act="tilelog" data-v="${k}">Log set ${ok + 1}</button>`;
-        const firstLift = p.find((x) => !x.skip && !x.ex.chk);
-        const wu = wuText(d, it, firstLift === it);
-        const wuOn = !!(doc && doc.wu && doc.wu[k]);
-        let wuB = "";
-        if (wu && !wuOn && ok === 0) {
-          let sets = wu.sets;
-          let note = "";
-          const m = sets.match(/ ?<span class="muted">([^<]*)<\/span>$/);
-          if (m) {
-            note = m[1].replace(/[()]/g, "");
-            sets = sets.slice(0, m.index);
-          }
-          const chips = sets
-            ? sets
-                .split(" \xB7 ")
-                .map((x, i) => `<span class="tl-wc"><i>${i + 1}</i>${x}</span>`)
-                .join("")
-            : "";
-          wuB = `<div class="tl-wu"><div class="tl-wu-h">${IC.flame || ""}<b>Warm up first</b><span>then set 1</span></div>${chips ? `<div class="tl-wcs">${chips}</div>` : ""}${note ? `<small class="tl-wn">${note}</small>` : ""}<small class="wu-tip tl-tip" data-act="wutip">${wu.tip}</small></div>`;
-          act = `<div class="tl-acts"><button class="tl-log tl-wgo" data-act="wu" data-v="${k}">${IC.check}Warm-up done</button><button class="tl-log tl-alt" data-act="tilelog" data-v="${k}" aria-label="Skip the warm-up and log set 1">Skip</button></div>`;
-        } else {
-          if (wu && wuOn && ok === 0) {
-            wuB = `<div class="tl-wud">${IC.check}Warmed up. Ready for set 1</div>`;
-          }
-        }
-        const lastL = last
-          ? `<div class="tl-s2">Last time: <span class="num">${setsLine(last.sets.slice(0, 4), ex)}</span></div>`
-          : "";
-        return `<div class="tl cur" data-tile="${k}" data-k="${k}">${hit}<div class="tl-w"><div class="tl-wl"><div class="tl-m">${no(j)}<span class="tl-ml">Up next \xB7 ${escH(lab(ex.m))}</span>${tag}</div><div class="tl-n">${escH(nm)}</div>
-        <div class="tl-c">${cnt}</div><div class="tl-s">${sub}</div>${lastL}</div>${fig}</div>${wuB}${pips}${act}</div>`;
-      }
-      return `<div class="tl${done ? " done" : ""}${it.skip ? " sk" : ""}" data-tile="${k}" data-k="${k}">${hit}
-      <div class="tl-m">${no(j)}<span class="tl-ml">${escH(lab(ex.m))}</span>${tag}</div><div class="tl-n">${escH(nm)}</div>
-      <div class="tl-c">${cnt}${done ? chk : fig}</div><div class="tl-s">${sub}</div>${pips}</div>`;
-    });
-    let h = "";
-    for (let a = 0; a < tot;) {
-      if (wide[a]) {
-        h += tiles[a++];
-        continue;
-      }
-      let b = a;
-      for (; b < tot && !wide[b];) b++;
-      h += `<div class="tgrid${fin[a] ? " fin" : ""}">${tiles.slice(a, b).join("")}</div>`;
-      a = b;
-    }
-    return `<div class="tflow" style="--c:${col}">${h}</div>`;
-  }
 
-  function exList(d) {
-    const wk = wkOf(d);
-    const doc = dayDoc(d);
-    const p = plan(d);
-    if (!wk.rest && !wk.ex.length) {
-      return `<section class="card ex-none" style="--c:${TYPES[wk.type]}"><b>${escH(wk.name)} has no exercises yet</b><p class="small muted">Choose them once and they come back every week on this day.</p><button class="btn" data-act="peday" data-k="${wkKey(d)}">Add exercises</button></section>`;
-    }
-    if (S.edit) {
-      return `<section class="card editl" style="--c:${TYPES[wk.type]}"><p class="small muted" style="margin-bottom:6px">Move exercises when a machine is busy. The order is saved for this day only.</p>
-      ${p
-        .map(
-          (
-            it,
-            j,
-          ) => `<div class="er ${it.skip ? "sk" : ""}" data-k="${it.k}"><span class="ex-n">${j + 1}</span><span class="en">${it.ex.n}</span>
-        <button class="mv" data-act="up" data-v="${it.i}" aria-label="Move ${it.ex.n} up" ${j === 0 ? "disabled" : ""}><svg class="i" viewBox="0 0 24 24"><path d="M6 14.5l6-6 6 6"/></svg></button>
-        <button class="mv" data-act="down" data-v="${it.i}" aria-label="Move ${it.ex.n} down" ${j === p.length - 1 ? "disabled" : ""}><svg class="i" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></svg></button></div>`,
-        )
-        .join("")}
-      <div style="display:flex;gap:8px;margin-top:10px"><button class="btn ghost" data-act="resetorder" style="height:44px">Reset order</button><button class="btn" data-act="edit" style="height:44px">Done</button></div></section>`;
-    }
-    const cur = p.find(
-      (it) =>
-        !it.skip &&
-        ((doc && doc.ex && doc.ex[it.k]) || []).slice(0, setsFor(d, it.ex, it.k)).filter((x) => x && x.ok)
-          .length < setsFor(d, it.ex, it.k),
-    );
-    return tilesOn()
-      ? tileGrid(d, wk, doc, p, cur)
-      : notTiles()
-        ? tlFlow(d, wk, doc, p, cur)
-        : p.map((it, j) => exCard(d, wk, it, j, doc, p, it === cur && d === wkDay() && !isDone(d))).join("");
-  }
   const PAIN_AREAS = ["Shoulder", "Elbow", "Wrist", "Lower back", "Knee", "Other"];
   const painName = (a) => (a === "Other" ? "Pain" : a + " pain");
   function painLog(exId) {
@@ -21815,199 +21235,6 @@ service cloud.firestore {
     return { w: same ? q.dw : dropW(ex, w ?? num(setGoal(d, it, j).w)), r: q && q.dr != null ? q.dr : null };
   }
 
-  function exCard(d, wk, it, pos, doc, p, isCur) {
-    const ex = it.ex;
-    const k = it.k;
-    const i = pos;
-    const col = TYPES[wk.type];
-    {
-      const n0 = setsFor(d, ex, k);
-      const a0 = ((doc && doc.ex && doc.ex[k]) || []).slice(0, n0);
-      if (!it.skip && a0.filter((x) => x && x.ok).length === n0 && !S.open.has(k)) {
-        const sum = setsShort(ex, a0, n0);
-        return `<article class="ex fold" style="--c:${col}" data-card="${k}" data-act="expand" data-v="${k}" role="button" aria-label="Edit ${ex.n}"><header class="ex-h">
-        <button class="thumb" data-act="demo" data-w="${wkKey(d)}" data-v="${it.i}" aria-label="Show how to do ${ex.n}" ${SET().ui.figs && FIGS[ex.id] ? "" : "hidden"}>${figSVG(ex.id)}</button>
-        <div class="ex-t"><h3>${ex.n}</h3><p class="ex-m num">${sum}</p></div>
-        <span class="linkb editb">Edit</span><span class="donei">${IC.check}</span></header></article>`;
-      }
-    }
-    if (it.skip) {
-      return `<article class="ex skipped${it.auto ? " auto" : ""}" style="--c:${col}" data-card="${k}"><header class="ex-h"><span class="ex-n">${pos + 1}</span>
-    <div class="ex-t"><h3>${ex.n}</h3><p class="ex-m">${it.auto === "travel" ? "No equipment for it in travel mode" : it.auto === "injury" ? `Skipped: it loads your ${(injOn(d) || "").toLowerCase()}` : "Skipped today"}</p></div>
-    <button class="linkb" data-act="${it.auto ? "keepslot" : "unskip"}" data-v="${it.i}">${it.auto ? "Do it anyway" : "Bring back"}</button></header></article>`;
-    }
-    const n = setsFor(d, ex, k);
-    const arr = (doc && doc.ex && doc.ex[k]) || [];
-    const nx = xsets(d, k);
-    const dm = dropOn(d, ex, k);
-    const ok = arr.slice(0, n).filter((s) => s && s.ok).length;
-    const last = ex.chk ? null : lastBefore(ex.id, d);
-    const eff = effFor(d, ex);
-    const pw = doc && doc.plw && doc.plw[k] != null ? doc.plw[k] : null;
-    const lw = ex.injL ? lightW(ex, last) : null;
-    const ph = phase(d);
-    const reOld = reFrom(ex, d, last);
-    const pl =
-      d === today() && ok < n && !wk.light && pw == null && ["build", "push"].includes(phase(d).key)
-        ? plateauOf(ex, d)
-        : null;
-    let rows = "";
-    const hx = holdOf(ex);
-    const hTg = hx ? holdTarget(d, ex) : 0;
-    for (let j = 0; j < n; j++) {
-      const st = arr[j] || {};
-      if (hx) {
-        rows += holdRow(d, ex, k, j, st, hTg, nx, n) + feelRow(d, k, j) + snRow(d, k, j);
-      } else if (ex.chk) {
-        rows += `<div class="set ${st.ok ? "ok" : ""} ${j >= n - nx ? "xset" : ""}" data-ex="${k}" data-i="${j}"><span class="sn">${j + 1}</span>
-        <span class="chk-txt">${ex.r}${ex.per ? " " + ex.per : ""}</span>
-        <button class="chk" data-act="chk" aria-label="Set ${j + 1} done" aria-pressed="${!!st.ok}">${IC.check}</button></div>${feelRow(d, k, j)}${snRow(d, k, j)}`;
-      } else {
-        const { w: wp, r: rp } = setGoal(d, it, j);
-        const dl = dm
-          ? (() => {
-              const g = dropGoal(d, it, j, st.w);
-              return `<span class="dl" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M7 5v7a4 4 0 0 0 4 4h7"/><path d="M15 12.5l3.5 3.5-3.5 3.5"/></svg></span>
-        <input class="in din" id="dw-${d}-${k}-${j}" data-f="dw" inputmode="decimal" placeholder="${g.w != null ? kg(g.w) : "kg"}" value="${st.dw != null ? kg(st.dw) : ""}" aria-label="Set ${j + 1} drop weight in kg">
-        <input class="in din" id="dr-${d}-${k}-${j}" data-f="dr" inputmode="numeric" placeholder="${g.r != null ? g.r : "max"}" value="${st.dr != null ? st.dr : ""}" aria-label="Set ${j + 1} drop reps">`;
-            })()
-          : "";
-        rows += `<div class="set ${dm ? "dset" : ""} ${st.ok ? "ok" : ""} ${st.pr ? "pr" : ""} ${j >= n - nx ? "xset" : ""}" data-ex="${k}" data-i="${j}"><span class="sn">${st.pr ? "PR" : j + 1}</span>
-        <input class="in" id="w-${d}-${k}-${j}" data-f="w" inputmode="decimal" placeholder="${wp}" value="${st.w != null ? kg(st.w) : ""}" aria-label="Set ${j + 1} ${ex.bw ? "added weight" : "weight"} in kg">
-        <input class="in" id="r-${d}-${k}-${j}" data-f="r" inputmode="numeric" placeholder="${rp}" value="${st.r != null ? st.r : ""}" aria-label="Set ${j + 1} reps">
-        <button class="chk" data-act="chk" aria-label="Set ${j + 1}${dm ? " and its drop" : ""} done" aria-pressed="${!!st.ok}">${IC.check}</button>${dl}</div>${feelRow(d, k, j)}${snRow(d, k, j)}`;
-      }
-    }
-    const lastX = nx ? arr[n - 1] : null;
-    const canDrop = nx && !(lastX && (lastX.ok || lastX.w != null || lastX.r != null));
-    const dTog =
-      dropOK(ex) && d >= today() && !wk.light
-        ? dropEasy(d)
-          ? dropSet(ex.id)
-            ? '<span class="ds-off small muted">Dropsets rest this week</span>'
-            : ""
-          : `<button class="ds-tog" data-act="dropset" data-v="${k}" role="switch" aria-checked="${dm}"><i></i>Dropsets</button>`
-        : "";
-    rows += `<div class="xs-row">${nx < 3 ? `<button class="linkb xs-add" data-act="xset" data-v="${k}"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Extra set</button>` : "<span></span>"}${canDrop ? `<button class="linkb xs-del" data-act="xsetdel" data-v="${k}">Remove extra set</button>` : dTog}</div>`;
-    let dsHint = "";
-    if (dm && ok < n) {
-      const b0 = n - nx;
-      const red = b0 + 1 === (wk.light ? ex.s : phase(d).sets(ex.s));
-      dsHint = `<p class="ds-hint">${red ? `<b>${b0} sets instead of ${b0 + 1}.</b> ` : ""}Right after each set, take about 25% off and go again to failure, no rest. ${red ? `Worth the same points as ${b0 + 1} sets.` : "Each drop is worth half a set."}</p>`;
-    }
-    let foot = "";
-    if (last) {
-      const rr = range(ex.r);
-      const hit = rr && last.sets.length >= n && last.sets.every((s) => s.r >= rr[1]);
-      const step = /Dumbbell|lateral|curl|fly|Cable|cable|Face|extension|pushdown|crunch/i.test(ex.n)
-        ? "1\u20132 kg"
-        : "2.5 kg";
-      foot =
-        CZ_on(d) && CZ_plan(d, it)
-          ? ""
-          : `<span>Last (${fDM(last.date)}): <span class="num">${setsLine(last.sets.slice(0, 4), ex)}</span></span>
-      ${pw != null ? `<span class="hint">Reset day: ${kg(pw)} kg on every set, then build back up</span>` : ex.injL ? `<span class="hint">Go light${lw != null ? `: about ${kg(lw)} kg` : ""}. Stop if it hurts</span>` : ph.key === "deload" ? '<span class="hint">Deload: same weight as last time, fewer sets, no grinding</span>' : reOld ? `<span class="hint">Re-entry: about 70% of that${ex.bw ? "" : `, so around ${kg(reW(ex, last.top.w))} kg`}</span>` : ph.key === "re" ? '<span class="hint">Easy weeks: stop 3\u20134 reps before failure</span>' : ex.plr ? `<span class="hint">Heavier than usual, ${ex.r} reps</span>` : hit ? `<span class="hint">Top of range hit. Add ${ex.bw ? "weight" : step} today</span>` : rr && !pl ? '<span class="hint">Aim for 1 more rep than last time</span>' : ""}`;
-    } else {
-      if (hx) {
-        foot = holdFoot(d, ex);
-      } else if (!ex.chk) {
-        foot = ex.bw
-          ? `<span>First time: do clean reps with your body weight, up to ${range(ex.r) ? range(ex.r)[1] : ex.r}, at ${eff}.</span>`
-          : `<span>First time: pick a weight you can do for ${range(ex.r) ? range(ex.r)[0] : ex.r} reps at ${eff}.</span>`;
-      }
-    }
-    let extra = "";
-    let wuHTML = "";
-    const firstLift = p.find((x) => !x.skip && !x.ex.chk);
-    const wu = wuText(d, it, firstLift === it);
-    if (wu) {
-      const on = !!(doc && doc.wu && doc.wu[k]);
-      wuHTML = `<div class="wu-row ${on ? "ok" : ""}" data-wu="${k}"><button class="wchk" data-act="wu" data-v="${k}" aria-pressed="${on}" aria-label="Warm-up done">${IC.check}</button>
-      <div class="wu-txt"><b>Warm up</b>${wu.sets ? `<span class="wu-sets" id="wu-${k}">${wu.sets}</span>` : ""}<small class="wu-tip" data-act="wutip">${wu.tip}</small></div></div>`;
-    }
-    if (BARBELL[ex.id]) {
-      const W = workWeight(d, it);
-      extra += `<div class="plates" id="pl-${k}" data-note="${BARBELL[ex.id]}">${W ? plateText(W) + ` <span class="muted">\xB7 ${BARBELL[ex.id]}</span>` : '<span class="muted">Type a weight to see the plates per side</span>'}</div>`;
-    }
-    const note = notes()[ex.id];
-    const noteHTML =
-      S.noteEdit === ex.id
-        ? `<div class="note-ed"><input class="in" id="note-${ex.id}" data-note="${ex.id}" maxlength="80" placeholder="e.g. seat 4, pin 3, rope" value="${(note || "").replace(/"/g, "&quot;")}"><button class="linkb" data-act="notedone">Save</button></div>`
-        : note
-          ? `<button class="note-pill" data-act="note" data-v="${ex.id}"><svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg><span></span></button>`
-          : "";
-    const pn = doc && doc.pain && doc.pain[k];
-    const prevP = painLog(ex.id).filter((x) => x.date < d && x.date >= addD(d, -28));
-    let painHTML = "";
-    if (S.painEdit === k) {
-      painHTML = `<div class="pain-ed"><b>Where did it hurt?</b><div class="pain-ch">${PAIN_AREAS.map((a) => `<button data-act="painset" data-v="${k}" data-a="${a}">${a}</button>`).join("")}</div><button class="linkb" data-act="paincancel">Cancel</button></div>`;
-    } else if (pn || prevP.length) {
-      const nT = prevP.length + (pn ? 1 : 0);
-      const lastP = prevP[prevP.length - 1];
-      const other = ex.travel || ex.injS || ex.alt ? null : ex.sw;
-      const msg =
-        nT >= 2
-          ? `<b>Pain flagged ${nT} times in 4 weeks.</b> ${other ? `Switch to the alternative: <b>${other}</b>. ` : ""}If it keeps coming back, get it checked by a physio or doctor.`
-          : pn
-            ? `<b>${painName(pn)} flagged today.</b> ${other ? `If it comes back next time, switch to: <b>${other}</b>.` : "Go lighter next time, or use injury mode."}`
-            : `You flagged ${painName(lastP.area).toLowerCase()} here on ${fDM(lastP.date)}. ${other ? `If it comes back, switch to: <b>${other}</b>.` : "Stop if it comes back."}`;
-      const pa = pn || (lastP && lastP.area);
-      const injB =
-        pa && INJ[pa] && !injOn(d) && d >= today()
-          ? `<button class="linkb" data-act="injopen" data-a="${pa}">Injury mode</button>`
-          : "";
-      painHTML = `<div class="pain-note"><svg class="i" viewBox="0 0 24 24"><path d="M12 4.5l8.5 14.5h-17z"/><path d="M12 10v4.5M12 17v.2"/></svg><p>${msg}</p>${injB || pn ? `<span class="pn-b">${injB}${pn ? `<button class="linkb" data-act="painclear" data-v="${k}">Remove</button>` : ""}</span>` : ""}</div>`;
-    }
-    let plHTML = "";
-    if (pl) {
-      let fx;
-      let bt;
-      if (pl.fix === "reset") {
-        const W = plReset(ex, pl.last.top.w);
-        fx = `<b>Drop 10% and build back.</b> Today: <b class="num">${kg(W)} kg</b> on every set (last time ${kg(pl.last.top.w)} kg), every rep clean. Then add weight as usual: most people pass their old best within 3 to 4 sessions.`;
-        bt = `Use ${kg(W)} kg today`;
-      } else {
-        if (pl.fix === "reps") {
-          fx = `<b>Change the rep range for 3 weeks.</b> Go heavier for <b class="num">${lowRange(ex.r)}</b> reps instead of ${ex.r}${ex.bw ? ", with a little added weight (a belt or a dumbbell between your feet)" : ""}. Then come back to ${ex.r}: you're usually stronger there.`;
-          bt = "Switch for 3 weeks";
-        } else {
-          fx = `<b>Swap the exercise for 4 weeks.</b> Do <b>${pl.sw.n}</b> instead, same sets and reps, then come back. A new movement often restarts the old one.`;
-          bt = "Swap for 4 weeks";
-        }
-      }
-      plHTML = `<div class="pl-note"><svg class="i" viewBox="0 0 24 24"><path d="M6 3.5v5a4 4 0 0 0 8 0v-5"/><path d="M10 12.5v2a4.5 4.5 0 0 0 9 0v-2"/><circle cx="19" cy="10.5" r="2"/></svg>
-      <div><span class="lbl">Plateau doctor</span><p>No progress in ${pl.stuck} sessions. ${fx}</p>
-      <div class="pl-b"><button class="btn sm" data-act="plfix" data-v="${k}">${bt}</button>${pl.fix !== "reset" && pl.fix !== "reps" ? `<button class="linkb" data-act="xpv" data-v="${pl.sw.id}">See it</button>` : ""}<button class="linkb" data-act="plsnooze" data-v="${ex.id}">Not now</button></div></div></div>`;
-    }
-    let swapHTML = "";
-    if (S.swapEdit === d + ":" + it.i) {
-      swapHTML = SWP_ed(d, it.i, wk.ex[it.i], ex);
-    }
-    const mate = ex.ss ? p.find((x) => x.i === ex.ss - 1 && !x.skip) : null;
-    const ss = mate
-      ? (() => {
-          const so = ssOnX(ex, mate.ex);
-          const sk = ssKeyX(ex, mate.ex);
-          return `<div class="ss ssw"><span>${so ? `Superset with ${mate.ex.n.split(" (")[0].toLowerCase()}` : "Normal sets \xB7 full rest"}</span><span class="ssw-seg" role="group" aria-label="Superset or normal sets"><button data-act="sstog" data-v="${sk}" data-m="on" aria-pressed="${so}">Superset</button><button data-act="sstog" data-v="${sk}" data-m="off" aria-pressed="${!so}">Normal</button></span></div>`;
-        })()
-      : "";
-    return `<article class="ex ${ok === n ? "all" : ""} ${isCur ? "cur" : ""}" style="--c:${col}" data-card="${k}">
-    <header class="ex-h${ok === n && S.open.has(k) ? " tapfold" : ""}"${ok === n && S.open.has(k) ? ` data-act="fold" data-v="${k}" role="button" aria-label="Close ${ex.n}"` : ""}>${SET().ui.figs && FIGS[ex.id] ? "" : `<button class="ex-n" data-act="demo" data-w="${wkKey(d)}" data-v="${it.i}" aria-label="Show how to do ${ex.n}">${i + 1}</button>`}<button class="thumb" ${SET().ui.figs && FIGS[ex.id] ? "" : "hidden"} data-act="demo" data-w="${wkKey(d)}" data-v="${it.i}" aria-label="Show how to do ${ex.n}">${figSVG(ex.id)}<span class="ex-n">${i + 1}</span><span class="play"><svg viewBox="0 0 10 10"><path d="M2.5 1.5v7l6-3.5z"/></svg></span></button><div class="ex-t">${isCur ? '<div class="upnext">Up next</div>' : ""}<h3>${ex.n}</h3>
-      <p class="ex-m">${n} \xD7 ${hx ? fmtS(hTg) : ex.r}${ex.per ? " " + ex.per : ""} \xB7 ${eff}${ex.rest ? " \xB7 rest " + ex.restL : ""}</p>${ss}${slotTag(ex)}</div>
-      <span class="ex-c num" data-cnt="${k}">${ok}/${n}</span>${ok === n && S.open.has(k) ? '<span class="foldi" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M6 14.5l6-6 6 6"/></svg></span>' : ""}</header>
-    ${isCur && !ok ? feelPend(d, k) : ""}${wuHTML}${CZ_ex(d, it)}${dsHint}
-    ${ex.chk ? "" : `<div class="sets"><div class="set-h"><span>Set</span><span style="text-align:center">${ex.bw ? "+kg" : "kg"}</span><span style="text-align:center">Reps</span><span></span></div>${rows}</div>`}
-    ${ex.chk ? `<div class="sets">${rows}</div>` : ""}
-    ${extra}
-    ${foot ? `<div class="ex-f">${foot}</div>` : ""}
-    ${plHTML}
-    ${noteHTML}
-    ${painHTML}
-    ${swapHTML}
-    <div class="ex-a">${ex.cue ? `<details class="more"><summary>Form tip</summary><div class="mb"><p>${ex.cue}</p></div></details>` : ""}
-      <span class="acts">${!ex.travel && !ex.injS && S.swapEdit !== d + ":" + it.i ? `<button class="linkb swapb" data-act="swapui" data-v="${it.i}"><svg class="i" viewBox="0 0 24 24"><path d="M4 8.5h13.5M14 5l3.5 3.5L14 12"/><path d="M20 15.5H6.5M10 12l-3.5 3.5L10 19"/></svg>Swap</button>` : ""}${xmenu([!note && S.noteEdit !== ex.id && ["note", ex.id, "Add a note", XI.note], ["snote", `${k}|${Math.max(0, ok - 1)}`, "Note on a set", XI.note], !ex.chk && !pn && S.painEdit !== k && ["pain", k, "Flag pain", XI.pain], ok < n && pos < p.length - 1 && ["later", it.i, "Do it later", XI.later], ok === 0 && ["skip", it.i, "Skip today", XI.skip]])}</span></div>
-  </article>`;
-  }
   // small line under the exercise name: why this exercise or these numbers today
   function slotTag(ex) {
     const nm = (x) => x.split(" (")[0].toLowerCase();
@@ -22042,7 +21269,7 @@ service cloud.firestore {
     inj: '<svg class="i" viewBox="0 0 24 24"><rect x="3.5" y="8.5" width="17" height="7" rx="3.5" transform="rotate(-45 12 12)"/><path d="M11 11.2v.1M13 12.8v.1M11 12.8v.1M13 11.2v.1"/></svg>',
     pl: '<svg class="i" viewBox="0 0 24 24"><path d="M6 3.5v5a4 4 0 0 0 8 0v-5"/><path d="M10 12.5v2a4.5 4.5 0 0 0 9 0v-2"/><circle cx="19" cy="10.5" r="2"/></svg>',
   };
-  // the "⋯" menu under an exercise: opens upward inside the card, closes on any other tap
+  // icons of an exercise
   const XI = {
     note: '<svg class="i" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
     pain: '<svg class="i" viewBox="0 0 24 24"><path d="M12 3.5l9 16H3z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>',
@@ -22050,28 +21277,6 @@ service cloud.firestore {
       '<svg class="i" viewBox="0 0 24 24"><path d="M5 7h11M5 12h11M5 17h6"/><path d="M15.5 14.5l3 3-3 3"/><path d="M18.5 17.5h-5"/></svg>',
     skip: '<svg class="i" viewBox="0 0 24 24"><path d="M6 6l8 6-8 6z"/><path d="M18 6v12"/></svg>',
   };
-  function xmenu(items) {
-    items = items.filter(Boolean);
-    if (!items.length) return "";
-    return `<span class="xm"><button class="linkb xm-b" data-act="xmore" aria-haspopup="menu" aria-expanded="false" aria-label="More: ${items.map((x) => x[2].toLowerCase()).join(", ")}"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/></svg></button><span class="xm-p" role="menu">${items.map(([act, v, l, ic]) => `<button class="xm-i" role="menuitem" data-act="${act}" data-v="${v}">${ic}${l}</button>`).join("")}</span></span>`;
-  }
-  function xmClose(except) {
-    document.querySelectorAll(".xm.open").forEach((m) => {
-      if (m !== except) {
-        m.classList.remove("open");
-        const b = m.querySelector(".xm-b");
-        if (b) b.setAttribute("aria-expanded", "false");
-      }
-    });
-  }
-  document.addEventListener(
-    "click",
-    (e) => {
-      const m = e.target.closest(".xm");
-      xmClose(m && !e.target.closest(".xm-i") ? m : null);
-    },
-    true,
-  );
   // the workout has started today: a set is ticked, or the timer has been started
   function liveNow(d) {
     if (d !== wkDay() || wkOf(d).rest || isDone(d)) return false;
@@ -22079,16 +21284,9 @@ service cloud.firestore {
   }
   // when that changes, rebuild Today and keep the exercises where they were on screen
   function liveCheck() {
-    if (S.tab !== "today" || S.edit || S.liveK == null || S.liveK === S.sel + "|" + liveNow(S.sel))
+    if (S.tab !== "today" || S.liveK == null || S.liveK === S.sel + "|" + liveNow(S.sel))
       return false;
-    const l = $("#exlist"),
-      t0 = l ? l.getBoundingClientRect().top : 0;
     render(false);
-    const l2 = $("#exlist");
-    if (l && l2) {
-      const dy = l2.getBoundingClientRect().top - t0;
-      if (Math.abs(dy) > 1) scrollBy(0, dy);
-    }
     return true;
   }
 
@@ -22097,91 +21295,9 @@ service cloud.firestore {
       fxDraw();
       return;
     }
-    if (liveCheck()) {
-      return;
-    }
-    const d = S.sel;
-    const wk = wkOf(d);
-    const c = counts(d);
-    const doc = dayDoc(d);
-    const r = $("#rval");
-    if (r) {
-      const C = 2 * Math.PI * 36;
-      r.style.strokeDashoffset = (C * (1 - (c.tot ? c.ok / c.tot : 0))).toFixed(1);
-    }
-    const o = $("#tlbar");
-    if (o) {
-      o.style.width = (c.tot ? (c.ok / c.tot) * 100 : 0).toFixed(1) + "%";
-    }
-    const ro = $("#rok");
-    if (ro && ro.textContent !== `${c.ok}/${c.tot}`) {
-      ro.textContent = `${c.ok}/${c.tot}`;
-      bump(ro);
-    }
-    const bm = $("#bmeta");
-    if (bm) {
-      bm.textContent = bannerMeta(d);
-    }
-    plan(d).forEach(({ ex, k, skip }) => {
-      if (skip) {
-        return;
-      }
-      const n = setsFor(d, ex, k);
-      const arr = (doc && doc.ex && doc.ex[k]) || [];
-      const ok = arr.slice(0, n).filter((s) => s && s.ok).length;
-      const el = view.querySelector(`[data-cnt="${k}"]`);
-      if (el && el.textContent !== `${ok}/${n}`) {
-        el.textContent = `${ok}/${n}`;
-        bump(el);
-      }
-      const card = view.querySelector(`[data-card="${k}"]`);
-      if (card) {
-        const was = card.classList.contains("all");
-        card.classList.toggle("all", ok === n);
-        const xd = card.querySelector(".xs-del");
-        if (xd && arr[n - 1] && arr[n - 1].ok) {
-          xd.remove();
-        }
-        if (!was && ok === n) {
-          shine(card);
-        }
-        if (!was && ok === n && !S.open.has(k)) {
-          scheduleFold(k);
-        }
-        if (ok < n && foldT[k]) {
-          clearTimeout(foldT[k]);
-          delete foldT[k];
-        }
-      }
-    });
-    const fw = $("#finwrap");
-    const fb = finBtn(d);
-    if (fw && fw._h !== fb) {
-      fw.innerHTML = fb;
-      fw._h = fb;
-    }
-    updateCurrent();
-    const st = view.querySelector(`.strip [data-d="${d}"] .dot`);
-    if (st) {
-      const s = statusOf(d);
-      st.className = "dot " + (s === "done" ? "full" : s === "partial" ? "half" : "");
-    }
+    liveCheck();
   }
 
-  function bump(el) {
-    if (REDUCED || !el.animate) return;
-    el.animate([{ transform: "scale(1)" }, { transform: "scale(1.22)" }, { transform: "scale(1)" }], {
-      duration: 400,
-      easing: "cubic-bezier(.3,1.6,.5,1)",
-    });
-  }
-  function shine(card) {
-    if (REDUCED) return;
-    const fx = document.createElement("span");
-    fx.className = "shine-fx";
-    card.appendChild(fx);
-    setTimeout(() => fx.remove(), 1000);
-  }
   // the moving figure with its controls, the explanation, and the call that starts it (How to do it + the preview)
   const demoFig = (id) => `<div class="demo-fig">${figSVG(id, true)}</div>
     <div class="demo-ctl"><span class="phase-l" aria-live="off">Get set</span>
@@ -22217,7 +21333,7 @@ service cloud.firestore {
     <div class="demo-meta"><span class="pill">${ex.m === "Lats" ? "Lats & back" : ex.m}</span><span class="pill" style="--c:var(--muted)">${n} × ${ex.r}${ex.per ? " " + ex.per : ""}</span><span class="pill" style="--c:var(--muted)">${effFor(d, ex)}</span>${ex.rest ? `<span class="pill" style="--c:var(--muted)">rest ${ex.restL}</span>` : ""}</div>
     ${demoHow(ex.id)}
     ${ex.cue ? `<div><div class="lbl" style="margin-bottom:4px">Form cue</div><p class="how">${ex.cue}</p></div>` : ""}
-    <div><div class="lbl" style="margin-bottom:4px">${preview ? "To use it" : ex.alt ? "Swapped" : "Machine taken?"}</div><p class="how">${preview ? "Close this and tap <b>Just today</b> or <b>Every time</b> on the card." : ex.alt ? `You swapped this in for <b>${ex.sw}</b>. Tap <b>Swap</b> on the card to go back.` : ex.sw ? `Tap <b>Swap</b> on the card to switch to <b>${ex.sw}</b>, or choose <b>Do it later</b> in the ••• menu.` : `Choose <b>Do it later</b> in the card’s ••• menu and come back to it at the end.`}</p></div>
+    <div><div class="lbl" style="margin-bottom:4px">${preview ? "To use it" : ex.alt ? "Swapped" : "Machine taken?"}</div><p class="how">${preview ? "Close this and tap <b>Just today</b> or <b>Every time</b> on the card." : ex.alt ? `You swapped this in for <b>${ex.sw}</b>. Tap <b>Swap</b> to go back.` : ex.sw ? `Tap <b>Swap</b> to switch to <b>${ex.sw}</b>, or <b>Later</b> to do it at the end.` : `Tap <b>Later</b> to do it at the end.`}</p></div>
     <button class="btn" data-act="close">Got it</button>`;
     demoPlay($("#sheet"));
     $("#sheet").scrollTop = 0;
@@ -24567,7 +23683,6 @@ service cloud.firestore {
     T = null;
     clearInterval(tIv);
     $("#timer").classList.remove("show", "over");
-    restInline(0);
   }
   // after zero the rest counts up ("+0:12"), only to look at: nothing is saved
   const EXTRA_MAX = 30 * 60000; // forgotten timers go away by themselves
@@ -24659,7 +23774,6 @@ service cloud.firestore {
     el.querySelector('[data-act="tskip"]').textContent = T.over ? "Hide" : "Skip";
     $("#tval").style.strokeDashoffset = (113.1 * (1 - left / (T.total * 1e3))).toFixed(1);
     el.style.setProperty("--rp", Math.max(0, Math.min(1, left / (T.total * 1e3))).toFixed(3));
-    restInline(left);
     fxTick();
     if (!T.over || first) {
       restGlow(left);
@@ -24676,7 +23790,6 @@ service cloud.firestore {
         // the superset switch isn't a rest: it says Go and leaves
         clearInterval(tIv);
         T = null;
-        restInline(0);
         fxSync();
         setTimeout(() => {
           if (!T) {
@@ -25026,23 +24139,10 @@ service cloud.firestore {
       ${PN_row()}
     </div></div>
     <div class="sgroup"><div class="lbl sg-l"><span class="sg-i" style="--c:var(--push)" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M3.5 9v6M6.5 7v10M17.5 7v10M20.5 9v6M6.5 12h11"/></svg></span>Workout screen</div><div class="sbox">
-      ${SEG(
-        "ui.layout",
-        "Today layout",
-        [
-          ["timeline", "Timeline"],
-          ["list", "List"],
-          ["tiles", "Tiles"],
-        ],
-        "Timeline: your session as a thin path. List: a calm list. In both, the exercise you're on opens. Tiles: one square per exercise",
-      )}
-      ${SWI("ui.simple", "Simple main screen", "Only what you need: your workout, one set at a time, big numbers. The detailed screen stays one tap away, in the \u22EF menu.")}
       ${SWI("ui.figs", "Exercise pictures on cards", "Tap a picture to see it move")}
       ${SWI("ui.confetti", "Confetti when you finish")}
       ${SWI("ui.intro", "Countdown intro", "3, 2, 1, GO! when you tap Start workout")}
       ${SWI("ui.freeze", "Streak freeze", "One missed training day a week doesn't break your streak")}
-      ${SWI("ui.scroll", "Scroll to the next exercise")}
-      ${SWI("ui.swipe", "Swipe to change day")}
       ${(() => {
         const c = injCur();
         return `<button class="srow g-open" data-act="injopen"><span>Injury mode<small>${c && c.to >= today() ? `On \xB7 ${c.area.toLowerCase()} until ${fShort(c.to)}` : "Something sore? Swap, skip or lighten what loads it"}</small></span><svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button>`;
@@ -25493,7 +24593,6 @@ service cloud.firestore {
     const dir = Math.sign(TABS.indexOf(tab) - TABS.indexOf(S.tab));
     S.tab = tab;
     S.pg = "";
-    S.full = false;
     if (location.hash !== "#" + tab) location.hash = tab;
     if (tab === "home") S.weekOff = 0;
     if (tab === "friends") FBS.at = 0; // opening the tab always fetches the latest numbers
@@ -25512,7 +24611,6 @@ service cloud.firestore {
       } else if (S.pg) {
         pgClose(); // a second tap on Progress leaves the page you're on
       } else if (S.tab === "today") {
-        if (S.full) fxToggle(); // a second tap on Today leaves the detailed screen
         goToday();
       }
     }
@@ -25537,7 +24635,7 @@ service cloud.firestore {
       return openSheet();
     }
     // these change what the "..." of the day shows, or open their own page
-    if (/^(injext|sickend|yropen|yrhide|motion)$/.test(a) && b.closest(".dayfx")) closeSheet();
+    if (/^(injext|sickend|yropen|yrhide|motion)$/.test(a) && b.closest(".dayfx,.px")) closeSheet();
     if (/^stw(pause|go|reset|start)?$/.test(a)) {
       return stwAct(a);
     }
@@ -25545,7 +24643,6 @@ service cloud.firestore {
       stwAct("stwstart");
       if (TABS.includes("today")) {
         S.sel = today();
-        S.edit = false;
         go("today");
       }
       return;
@@ -25611,10 +24708,6 @@ service cloud.firestore {
     }
     if (a === "bwq") {
       return openBW();
-    }
-    if (a === "wutip") {
-      b.classList.toggle("open");
-      return;
     }
     if (a === "bwstep") {
       const i = $("#bwq");
@@ -25727,13 +24820,6 @@ service cloud.firestore {
       }
       return;
     }
-    if (a === "xmore") {
-      const m = b.closest(".xm");
-      const on = !m.classList.contains("open");
-      m.classList.toggle("open", on);
-      b.setAttribute("aria-expanded", String(on));
-      return;
-    }
     if (a === "czpick") {
       return CZ_pick(b);
     }
@@ -25752,8 +24838,8 @@ service cloud.firestore {
     if (/^easy(go|no|end)$/.test(a)) {
       return easyAct(a, b);
     }
-    if (a === "focus") {
-      return fxToggle();
+    if (/^px/.test(a)) {
+      return pxAct(a, b);
     }
     if (/^fx/.test(a)) {
       return fxAct(a, b);
@@ -25796,10 +24882,7 @@ service cloud.firestore {
         }
       }
       touch("d" + d);
-      S.open.delete(k);
-      if (!replaceCard(k)) {
-        flipList();
-      }
+      render(false);
       refreshToday();
       if (a === "xsetdel") {
         const c = counts(d);
@@ -25810,37 +24893,6 @@ service cloud.firestore {
           refreshToday();
         }
       }
-      return;
-    }
-    if (a === "pain") {
-      S.painEdit = b.dataset.v;
-      if (!replaceCard(b.dataset.v)) {
-        flipList();
-      }
-      return;
-    }
-    if (a === "paincancel") {
-      const k = S.painEdit;
-      S.painEdit = null;
-      if (!replaceCard(k)) {
-        flipList();
-      }
-      return;
-    }
-    if (a === "painset") {
-      const d = S.sel;
-      const doc = ensureDay(d);
-      const k = b.dataset.v;
-      doc.pain = {
-        ...(doc.pain || {}),
-        [k]: b.dataset.a,
-      };
-      S.painEdit = null;
-      touch("d" + d);
-      if (!replaceCard(k)) {
-        flipList();
-      }
-      toast("Flagged. You'll see a reminder here next time.");
       return;
     }
     if (a === "painclear") {
@@ -25855,9 +24907,7 @@ service cloud.firestore {
         doc.pain = pz;
       }
       touch("d" + d);
-      if (!replaceCard(k)) {
-        flipList();
-      }
+      render(false);
       return;
     }
     if (a === "wind") {
@@ -25889,7 +24939,7 @@ service cloud.firestore {
       const v = b.dataset.v;
       if (b.closest("#sheet")) closeSheet();
       return TABS.includes(v)
-        ? (v === "today" && ((S.sel = today()), (S.edit = false)),
+        ? (v === "today" && (S.sel = today()),
           v === "sleep" && (S.night = today()),
           go(v))
         : void 0;
@@ -25956,8 +25006,6 @@ service cloud.firestore {
       if (b.dataset.d !== S.sel) {
         lateSel(b.dataset.d);
         S.sel = b.dataset.d;
-        S.edit = false;
-        S.open.clear();
         render(true, 0);
       }
       return;
@@ -25965,7 +25013,6 @@ service cloud.firestore {
     if (a === "open") {
       lateSel(b.dataset.d);
       S.sel = b.dataset.d;
-      S.edit = false;
       go("today");
       return;
     }
@@ -26096,27 +25143,6 @@ service cloud.firestore {
     if ((a === "swpg" || a === "swpmore" || a === "swppick") && SWP_act(a, b)) {
       return;
     }
-    if (a === "swapui") {
-      const d = S.sel;
-      const i = +b.dataset.v;
-      S.swpSt = null;
-      S.swapEdit = d + ":" + i;
-      if (!replaceCard(slotEx(d, i).id + "@" + i)) {
-        flipList();
-      }
-      revealBelow(".swap-ed");
-      return;
-    }
-    if (a === "swapcancel") {
-      const d = S.sel;
-      const i = S.swapEdit ? +S.swapEdit.split(":")[1] : null;
-      S.swapEdit = null;
-      S.swpSt = null;
-      if (!(i != null && replaceCard(slotEx(d, i).id + "@" + i))) {
-        flipList();
-      }
-      return;
-    }
     if (a === "swapdemo") {
       const d = S.sel;
       if (!S.swapEdit) {
@@ -26130,123 +25156,12 @@ service cloud.firestore {
       SWP_set(b);
       return;
     }
-    if (a === "note") {
-      S.noteEdit = b.dataset.v;
-      flipList();
-      setTimeout(() => {
-        const el = $("#note-" + b.dataset.v);
-        if (el) {
-          el.focus();
-        }
-      }, 60);
-      return;
-    }
     if (a === "snote") {
       const [k, i] = b.dataset.v.split("|");
       return snSheet(k, +i);
     }
     if (a === "snset") {
       if (S.sn) snSheet(S.sn.k, +b.dataset.v);
-      return;
-    }
-    if (a === "notedone") {
-      S.noteEdit = null;
-      flipList();
-      return;
-    }
-    if (a === "tileopen" || a === "tilelog") {
-      const k = b.dataset.v;
-      const d = S.sel;
-      const it = plan(d).find((x) => x.k === k);
-      if (!it) {
-        return;
-      }
-      const n = setsFor(d, it.ex, k);
-      if (
-        ((dayDoc(d) && dayDoc(d).ex && dayDoc(d).ex[k]) || []).slice(0, n).filter((x) => x && x.ok).length ===
-        n
-      ) {
-        S.open.add(k);
-      }
-      S.tile = tileKey(d, k);
-      flipList();
-      const card = () => view.querySelector(`.tl-open[data-tile="${k}"]`);
-      if (a === "tilelog") {
-        const c = card();
-        const btn = c && c.querySelector(".set:not(.ok) .chk");
-        const row = btn && btn.closest(".set");
-        const wi = row && row.querySelector('[data-f="w"]');
-        const ri = row && row.querySelector('[data-f="r"]');
-        const miss =
-          wi && !wi.value && num(wi.placeholder) == null
-            ? wi
-            : ri && !ri.value && !/^\d+$/.test(ri.placeholder)
-              ? ri
-              : null;
-        if (miss) {
-          setTimeout(() => miss.focus(), 60);
-        } else if (btn) {
-          toggleSet(btn);
-        }
-      }
-      requestAnimationFrame(() => {
-        const c = card();
-        if (c) {
-          const y = c.getBoundingClientRect().top + scrollY - 92;
-          if (Math.abs(y - scrollY) > 40) {
-            scrollTo({
-              top: y,
-              behavior: REDUCED ? "auto" : "smooth",
-            });
-          }
-        }
-      });
-      return;
-    }
-    if (a === "tileclose") {
-      S.open.delete(b.dataset.v);
-      S.tile = null;
-      flipList();
-      return;
-    }
-    if (a === "dayopts") {
-      return openDayOpts();
-    }
-    if (a === "tlopen") {
-      const a = b.dataset.v;
-      S.open.add(a);
-      flipList();
-      requestAnimationFrame(() => {
-        const n = view.querySelector(`.tln[data-k="${a}"]`);
-        if (n) {
-          const o = n.getBoundingClientRect().top + scrollY - 92;
-          if (Math.abs(o - scrollY) > 40) {
-            scrollTo({
-              top: o,
-              behavior: REDUCED ? "auto" : "smooth",
-            });
-          }
-        }
-      });
-      return;
-    }
-    if (a === "tlclose") {
-      S.open.delete(b.dataset.v);
-      flipList();
-      return;
-    }
-    if (a === "expand") {
-      S.open.add(b.dataset.v);
-      if (!replaceCard(b.dataset.v)) {
-        flipList();
-      }
-      return;
-    }
-    if (a === "fold") {
-      S.open.delete(b.dataset.v);
-      if (!replaceCard(b.dataset.v)) {
-        flipList();
-      }
       return;
     }
     if (a === "retry") {
@@ -26433,36 +25348,21 @@ service cloud.firestore {
       }
       return;
     }
-    if (["mode", "expweek", "travel"].includes(a) && $("#sheet.show .dayopts")) {
-      setTimeout(openDayOpts, 0);
-    }
-    if (a === "edit" && $("#sheet.show .dayopts")) {
-      closeSheet();
-    }
     if (a === "mode") {
       return setDayMode(b.dataset.v);
     }
     if (a === "expweek") {
       return toggleExpWeek();
     }
-    if (a === "edit") {
-      S.edit = !S.edit;
-      const lb = view.querySelector('.tbar [data-act="edit"]');
-      if (lb) {
-        lb.textContent = S.edit ? "Done" : "Reorder";
-      }
-      if (SET().ui.simple && !$("#exlist")) {
-        S.full = true; // the order changes on the detailed screen
-        return render(false);
-      }
-      flipList();
+    if (a === "resetorder") {
+      const doc = ensureDay(S.sel);
+      delete doc.order;
+      touch("d" + S.sel);
+      render(false);
       return;
     }
     if (a === "up" || a === "down") {
       return moveEx(+b.dataset.v, a === "up" ? -1 : 1);
-    }
-    if (a === "later") {
-      return doLater(+b.dataset.v);
     }
     if (a === "skip" || a === "unskip") {
       return setSkip(+b.dataset.v, a === "skip");
@@ -26489,7 +25389,7 @@ service cloud.firestore {
       s.add(+b.dataset.v);
       doc.keep = [...s];
       touch("d" + d);
-      flipList();
+      render(false);
       refreshToday();
       return;
     }
@@ -26548,7 +25448,7 @@ service cloud.firestore {
           tried: (pv && pv.tried) || [],
         };
         setPath("plFix", F);
-        flipList();
+        render(false);
         return toast("OK. It checks again after a few more sessions");
       }
       const k = b.dataset.v;
@@ -26599,15 +25499,8 @@ service cloud.firestore {
       }
       setPath("plFix", F);
       touch("d" + d);
-      flipList();
+      render(false);
       refreshToday();
-      return;
-    }
-    if (a === "resetorder") {
-      const doc = ensureDay(S.sel);
-      delete doc.order;
-      touch("d" + S.sel);
-      flipList();
       return;
     }
     if (a === "wu") {
@@ -26642,11 +25535,7 @@ service cloud.firestore {
         });
       }
       touch("d" + d);
-      if (focusOn()) {
-        fxDraw();
-      } else if (!row && tilesOn()) {
-        flipList();
-      }
+      refreshToday();
       return;
     }
     if (a === "chk") {
@@ -26901,27 +25790,6 @@ service cloud.firestore {
       } else if (T && T.over) {
         endTimer();
       }
-      if (lastSet && c.ok < c.tot && SET().ui.scroll) {
-        const cards = [...view.querySelectorAll(".ex[data-card]:not(.skipped)")];
-        const me = cards.indexOf(row.closest(".ex"));
-        const next =
-          cards.slice(me + 1).find((el) => !el.classList.contains("all")) ||
-          cards.find((el) => !el.classList.contains("all") && el !== row.closest(".ex"));
-        if (next) {
-          const nk = next.dataset.card;
-          clearTimeout(window.__scrollT);
-          window.__scrollT = setTimeout(() => {
-            const el = view.querySelector(`[data-card="${nk}"]`);
-            if (el) {
-              const y = el.getBoundingClientRect().top + scrollY - 92;
-              scrollTo({
-                top: y,
-                behavior: REDUCED ? "auto" : "smooth",
-              });
-            }
-          }, 1150);
-        }
-      }
     }
     touch("d" + d);
     const c = counts(d);
@@ -26930,7 +25798,6 @@ service cloud.firestore {
       touch("d" + d);
       celebrate();
     }
-    CZ_sync(d, k);
     if (focusOn() && S.fxEd) {
       if (!st.ok) S.fxR = null;
     } else if (focusOn()) {
@@ -27044,368 +25911,7 @@ service cloud.firestore {
     scrollTo(0, y);
   }
   /* ---- reorder / skip / express ---- */
-  const foldT = {};
-  function scheduleFold(k) {
-    clearTimeout(foldT[k]);
-    foldT[k] = setTimeout(() => {
-      delete foldT[k];
-      foldCard(k);
-    }, 850);
-  }
-  // scroll just enough that a panel that opened low on the screen sits above the rest timer and the tab bar
-  function revealBelow(sel) {
-    requestAnimationFrame(() => {
-      const el = $(sel);
-      if (!el) return;
-      let lim = innerHeight - 12;
-      for (const b of document.querySelectorAll(".tabs, #timer.show")) {
-        const r = b.getBoundingClientRect();
-        if (r.height && r.top < innerHeight && r.bottom > 0) lim = Math.min(lim, r.top - 12);
-      }
-      const r = el.getBoundingClientRect(),
-        dy = r.bottom - lim;
-      if (dy > 0)
-        scrollBy({ top: Math.min(dy, Math.max(0, r.top - 80)), behavior: REDUCED ? "auto" : "smooth" });
-    });
-  }
 
-  function replaceCard(k) {
-    const d = S.sel;
-    const list = $("#exlist");
-    const card = list && list.querySelector(`.ex[data-card="${k}"]`);
-    if (!card || S.edit) {
-      return false;
-    }
-    const p = plan(d);
-    const it = p.find((x) => x.k === k);
-    if (!it) {
-      return false;
-    }
-    const sibs = [];
-    for (let e = card.nextElementSibling; e; e = e.nextElementSibling) sibs.push(e);
-    const before = sibs.map((e) => e.getBoundingClientRect().top);
-    const tmp = document.createElement("div");
-    tmp.innerHTML = exCard(d, wkOf(d), it, p.indexOf(it), dayDoc(d), p, false);
-    const nc = tmp.firstElementChild;
-    if (notTiles() && nc.classList.contains("fold")) {
-      return false;
-    }
-    nc.querySelectorAll(".note-pill").forEach((x) => {
-      x.querySelector("span").textContent = notes()[x.dataset.v] || "";
-    });
-    card.replaceWith(nc);
-    updateCurrent();
-    if (REDUCED || !nc.animate) {
-      return true;
-    }
-    const after = sibs.map((e) => e.getBoundingClientRect().top);
-    nc.animate(
-      [
-        {
-          opacity: 0.5,
-          transform: "scale(.985)",
-        },
-        {
-          opacity: 1,
-          transform: "none",
-        },
-      ],
-      {
-        duration: 280,
-        easing: "ease-out",
-      },
-    );
-    sibs.forEach((e, i) => {
-      const dy = before[i] - after[i];
-      if (Math.abs(dy) > 1) {
-        e.animate(
-          [
-            {
-              transform: `translateY(${dy}px)`,
-            },
-            {
-              transform: "none",
-            },
-          ],
-          {
-            duration: 400,
-            easing: "cubic-bezier(.3,1.15,.4,1)",
-          },
-        );
-      }
-    });
-    return true;
-  }
-
-  function foldCard(k) {
-    if (notTiles()) {
-      if (S.open.has(k) || S.edit) {
-        return;
-      }
-      flipList();
-      const p = view.querySelector(`.tln[data-k="${k}"] .tln-d`);
-      if (p && !REDUCED && p.animate) {
-        p.animate(
-          trackOn()
-            ? [
-                {
-                  transform: "skewX(-14deg) translateX(-26px) scaleX(.3)",
-                  opacity: 0,
-                },
-                {
-                  transform: "skewX(-14deg) scaleX(1.35)",
-                  opacity: 1,
-                  offset: 0.5,
-                },
-                {
-                  transform: "skewX(-14deg)",
-                },
-              ]
-            : [
-                {
-                  transform: "scale(.3) rotate(-90deg)",
-                },
-                {
-                  transform: "scale(1.4) rotate(8deg)",
-                  offset: 0.55,
-                },
-                {
-                  transform: "none",
-                },
-              ],
-          {
-            duration: trackOn() ? 480 : 650,
-            easing: "cubic-bezier(.3,1.4,.5,1)",
-          },
-        );
-      }
-      const h = view.querySelector(".tln.now");
-      if (h && !REDUCED && h.animate) {
-        h.animate(
-          [
-            {
-              opacity: 0,
-              transform: "translateY(16px) scale(.97)",
-            },
-            {
-              opacity: 1,
-              transform: "none",
-            },
-          ],
-          {
-            duration: 520,
-            delay: 120,
-            easing: "cubic-bezier(.2,1.2,.3,1)",
-            fill: "backwards",
-          },
-        );
-      }
-      if (h && SET().ui.scroll) {
-        setTimeout(() => {
-          const f = h.getBoundingClientRect().top + scrollY - 92;
-          if (Math.abs(f - scrollY) > 40) {
-            scrollTo({
-              top: f,
-              behavior: REDUCED ? "auto" : "smooth",
-            });
-          }
-        }, 160);
-      }
-      return;
-    }
-    if (tilesOn()) {
-      if (S.tile === tileKey(S.sel, k) && !S.open.has(k)) {
-        S.tile = null;
-        flipList();
-        const t = view.querySelector(`.tl[data-tile="${k}"]`);
-        if (t && !REDUCED && t.animate) {
-          t.animate(
-            [
-              {
-                transform: "scale(.9)",
-              },
-              {
-                transform: "scale(1.04)",
-                offset: 0.6,
-              },
-              {
-                transform: "none",
-              },
-            ],
-            {
-              duration: 560,
-              easing: "cubic-bezier(.3,1.3,.5,1)",
-            },
-          );
-        }
-      }
-      return;
-    }
-    const d = S.sel;
-    const list = $("#exlist");
-    const card = list && list.querySelector(`.ex[data-card="${k}"]`);
-    if (!card || !card.classList.contains("all") || S.edit || S.open.has(k)) {
-      return;
-    }
-    const p = plan(d);
-    const it = p.find((x) => x.k === k);
-    if (!it) {
-      return;
-    }
-    const sibs = [];
-    for (let e = card.nextElementSibling; e; e = e.nextElementSibling) sibs.push(e);
-    const before = sibs.map((e) => e.getBoundingClientRect().top);
-    const tmp = document.createElement("div");
-    tmp.innerHTML = exCard(d, wkOf(d), it, p.indexOf(it), dayDoc(d), p, false);
-    const nc = tmp.firstElementChild;
-    card.replaceWith(nc);
-    updateCurrent();
-    if (REDUCED || !nc.animate) {
-      return;
-    }
-    const after = sibs.map((e) => e.getBoundingClientRect().top);
-    nc.animate(
-      [
-        {
-          opacity: 0.5,
-          transform: "scale(.985)",
-        },
-        {
-          opacity: 1,
-          transform: "none",
-        },
-      ],
-      {
-        duration: 300,
-        easing: "ease-out",
-      },
-    );
-    sibs.forEach((e, i) => {
-      const dy = before[i] - after[i];
-      if (Math.abs(dy) > 1) {
-        e.animate(
-          [
-            {
-              transform: `translateY(${dy}px)`,
-            },
-            {
-              transform: "none",
-            },
-          ],
-          {
-            duration: 420,
-            easing: "cubic-bezier(.3,1.15,.4,1)",
-          },
-        );
-      }
-    });
-  }
-
-  function updateCurrent() {
-    const d = S.sel;
-    const doc = dayDoc(d);
-    const cur =
-      d === wkDay() && !isDone(d)
-        ? plan(d).find(
-            (it) =>
-              !it.skip &&
-              ((doc && doc.ex && doc.ex[it.k]) || [])
-                .slice(0, setsFor(d, it.ex, it.k))
-                .filter((x) => x && x.ok).length < setsFor(d, it.ex, it.k),
-          )
-        : null;
-    view.querySelectorAll(".ex.cur").forEach((e) => {
-      if (!cur || e.dataset.card !== cur.k) {
-        e.classList.remove("cur");
-        const u = e.querySelector(".upnext");
-        if (u) {
-          u.remove();
-        }
-      }
-    });
-    if (cur) {
-      const el = view.querySelector(`.ex[data-card="${cur.k}"]:not(.fold)`);
-      if (el && !el.classList.contains("cur")) {
-        el.classList.add("cur");
-        const t = el.querySelector(".ex-t");
-        if (t && !t.querySelector(".upnext")) {
-          t.insertAdjacentHTML("afterbegin", '<div class="upnext">Up next</div>');
-        }
-      }
-    }
-    const a = view.querySelector("#exlist .tlx");
-    if (a && !S.edit && !S.tlFix && a.dataset.cur !== (cur ? cur.k : "") && !Object.keys(foldT).length) {
-      S.tlFix = true;
-      setTimeout(() => {
-        S.tlFix = false;
-        flipList();
-      }, 30);
-    }
-  }
-
-  function flipList() {
-    const list = $("#exlist");
-    if (!list) {
-      return render(false);
-    }
-    const before = {};
-    const s = () =>
-      [...list.querySelectorAll("[data-card],[data-k]")].filter((a) => {
-        const n = a.parentElement && a.parentElement.closest("[data-card],[data-k]");
-        return !n || !list.contains(n);
-      });
-    s().forEach((el) => (before[el.dataset.card || el.dataset.k] = el.getBoundingClientRect().top));
-    list.innerHTML = exList(S.sel);
-    list.querySelectorAll(".note-pill").forEach((b) => {
-      b.querySelector("span").textContent = notes()[b.dataset.v] || "";
-    });
-    figScan(list);
-    refreshToday();
-    if (!(REDUCED || !list.animate)) {
-      s().forEach((el, j) => {
-        const id = el.dataset.card || el.dataset.k;
-        const b0 = before[id];
-        if (b0 == null) {
-          el.animate(
-            [
-              {
-                opacity: 0,
-                transform: "translateY(10px)",
-              },
-              {
-                opacity: 1,
-                transform: "none",
-              },
-            ],
-            {
-              duration: 320,
-              delay: j * 30,
-              easing: "ease-out",
-              fill: "backwards",
-            },
-          );
-          return;
-        }
-        const dy = b0 - el.getBoundingClientRect().top;
-        if (Math.abs(dy) > 1) {
-          el.animate(
-            [
-              {
-                transform: `translateY(${dy}px)`,
-              },
-              {
-                transform: "none",
-              },
-            ],
-            {
-              duration: 420,
-              easing: "cubic-bezier(.3,1.15,.4,1)",
-            },
-          );
-        }
-      });
-    }
-  }
   function checkAutoDone(d) {
     const doc = ensureDay(d),
       c = counts(d);
@@ -27429,7 +25935,7 @@ service cloud.firestore {
     [full[a], full[b]] = [full[b], full[a]];
     doc.order = full;
     touch("d" + d);
-    flipList();
+    render(false);
   }
   function doLater(i) {
     const d = S.sel,
@@ -27438,7 +25944,7 @@ service cloud.firestore {
     full.push(i);
     doc.order = full;
     touch("d" + d);
-    flipList();
+    render(false);
     toast("Moved to the end of today's list");
   }
   function setSkip(i, on) {
@@ -27448,7 +25954,7 @@ service cloud.firestore {
     on ? s.add(i) : s.delete(i);
     doc.skip = [...s];
     touch("d" + d);
-    flipList();
+    render(false);
     if (on) toast("Exercise skipped", () => setSkip(i, false));
     if (on) checkAutoDone(d);
   }
@@ -27462,22 +25968,7 @@ service cloud.firestore {
     const y = scrollY;
     render(false);
     scrollTo(0, y);
-    animList();
     checkAutoDone(d);
-  }
-  function expWhy(d) {
-    const p = plan(d)
-        .filter((x) => !x.skip)
-        .map((x) => x.ex.n.split(" (")[0].replace(/^(Seated|Single-arm|Kneeling single-arm) /, "")),
-      t = p.join(", ");
-    return p.length
-      ? t.charAt(0).toUpperCase() +
-          t
-            .slice(1)
-            .toLowerCase()
-            .replace(/\brdl\b/g, "RDL") +
-          "."
-      : EXPRESS_WHY[wkKey(d)] || "";
   }
   // Travel mode: on from the selected day until switched off
   function toggleTravel(fromSet) {
@@ -27498,7 +25989,6 @@ service cloud.firestore {
     const y = scrollY;
     render(false);
     scrollTo(0, y);
-    if (!fromSet) animList();
     checkAutoDone(d);
   }
   function travSum(d) {
@@ -27762,7 +26252,6 @@ service cloud.firestore {
     const y = scrollY;
     render(false);
     scrollTo(0, y);
-    animList();
     checkAutoDone(S.sel);
   }
   function injEnd() {
@@ -27780,7 +26269,6 @@ service cloud.firestore {
     const y = scrollY;
     render(false);
     scrollTo(0, y);
-    animList();
   }
   function injExt() {
     const t = today(),
@@ -27794,7 +26282,6 @@ service cloud.firestore {
     const y = scrollY;
     render(false);
     scrollTo(0, y);
-    animList();
   }
   function toggleExpWeek() {
     const mon = mondayOf(S.sel),
@@ -27815,21 +26302,6 @@ service cloud.firestore {
     const y = scrollY;
     render(false);
     scrollTo(0, y);
-    animList();
-  }
-  function animList() {
-    if (REDUCED) return;
-    view.querySelectorAll("#exlist > *").forEach(
-      (el, j) =>
-        el.animate &&
-        el.animate(
-          [
-            { opacity: 0, transform: "translateY(12px)" },
-            { opacity: 1, transform: "none" },
-          ],
-          { duration: 380, delay: j * 45, easing: "cubic-bezier(.2,.75,.2,1)", fill: "backwards" },
-        ),
-    );
   }
   function burst(btn) {
     if (REDUCED) return;
@@ -27886,7 +26358,7 @@ service cloud.firestore {
       <div class="tile"><span class="sum-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.8 2.8L16.2 9.6"/></svg></span><span class="lbl">Sets</span><b class="num"><span data-count="${c.ok}">${c.ok}</span><small>/ ${c.tot}</small></b></div>
       <div class="tile"><span class="sum-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M3.5 9v6M6.5 7v10M17.5 7v10M20.5 9v6M6.5 12h11"/></svg></span><span class="lbl">Volume</span><b class="num">${vol ? `<span data-count="${Math.round(vol)}">${Math.round(vol)}</span><small>kg</small>` : "\u2013"}</b><span class="muted">weight \xD7 reps</span></div>
       <div class="tile"><span class="sum-ic" aria-hidden="true"><svg class="i" viewBox="0 0 24 24"><path d="M12 3.2l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.5l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></span><span class="lbl">Records</span><b class="num"><span data-count="${prs}">${prs}</span></b><span class="muted">${prs ? "new personal bests" : "next time"}</span></div></div>
-    ${wk.light ? "" : `<div class="rate" style="padding:2px 2px 4px"><h2 class="sec-t">How did it go?</h2>${rateRows(d)}</div>`}
+    ${wk.light ? "" : `<div class="rate" style="padding:2px 2px 4px"><h2 class="sec-t">How did it go?</h2>${rateRows(d)}<input class="rate-note" data-rnote="${d}" maxlength="140" placeholder="Note (optional): slept badly, gym packed…" value="${escH(rateOf(d).note)}" aria-label="Note about this session"></div>`}
     <div class="card" style="background:var(--surface-2);display:flex;gap:12px;align-items:center">${flameHTML(st.cur, "sm")}<p class="small"><b>${st.cur}-day streak.</b> Next up: <b>${next.name}</b> (${next.focus.toLowerCase()}). ${new Date().getHours() < 11 ? "Eat a proper breakfast with protein" : "Have a meal with protein"} in the next 1\u20132 hours.</p></div>
     ${levelRow(S.lvUp)}
     <button class="btn ghost sum-share" data-act="sharecard" data-d="${d}"><svg class="i" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M5 13v5.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V13"/></svg>Share card</button>
@@ -27984,8 +26456,6 @@ service cloud.firestore {
     );
   };
   const restartTxt = (d) => `${d === wkDay() ? "Restart" : "Clear this"} ${wkOf(d).light ? "session" : "workout"}`;
-  const restartBtn = (d, half) =>
-    !wkOf(d).rest && hasWork(d) ? `<button class="fx-g${half ? "" : " wide"}" data-act="wkreset">${restartTxt(d)}</button>` : "";
 
   // asks first when there are sets to lose, in the same sheet as the menu you came from
   function openRestart() {
@@ -28000,7 +26470,7 @@ service cloud.firestore {
     e.innerHTML = `<div class="grab"></div><h2 class="sec-t">${restartTxt(d)}?</h2>
       <p class="rs-p">${now ? "" : `<b>${fShort(d)}, ${escH(wkOf(d).name)}.</b> `}${n ? `${n === 1 ? "The set" : `The ${n} sets`} you ticked, the clock` : "The clock"} and ${now ? "today's" : "that day's"} changes to the exercises go away${now ? ", and you start from zero" : ""}.</p>
       <p class="rs-p muted">Your sleep, weight and food stay. So do your other days.</p>
-      <div class="bwq-b"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" data-act="wkresetgo" data-d="${d}">${restartTxt(d)}</button></div>`;
+      <div class="bwq-b"><button class="btn ghost" data-act="close">Cancel</button><button class="btn" data-act="wkresetgo" data-d="${d}">${restartTxt(d)}</button></div>${liveNow(d) ? `<button class="linkb px-rs" data-act="pxclk" style="display:block;margin:10px auto 0">Only reset the clock</button>` : ""}`;
     if (!e.classList.contains("show")) showSheet();
   }
 
@@ -28008,8 +26478,6 @@ service cloud.firestore {
   function restartScreen() {
     for (const k of ["fxEnd", "fxEd", "fxK", "fxR", "fxWs", "lastTick", "askW", "holdEdit"]) S[k] = null;
     S.fxTap = false;
-    S.edit = false;
-    S.open.clear();
     endTimer();
     render(false);
     scrollTo(0, 0);
@@ -28115,7 +26583,6 @@ service cloud.firestore {
       if (exD) snapDrop(doc, S.sel, exD, k);
       if (exD && st.ok && S.fxEd) fxRecords(S.sel, exD, arr);
       touch("d" + S.sel);
-      if (st.ok) CZ_sync(S.sel, k);
       if (el.dataset.f === "w" && exD) {
         const di = row.querySelector('[data-f="dw"]');
         if (di) {
@@ -28270,62 +26737,6 @@ service cloud.firestore {
     }
   });
 
-  setInterval(() => {
-    if (S.tab === "today" && !document.hidden) {
-      const d0 = dayDoc(S.sel);
-      if (d0 && d0.start && !d0.done) {
-        const bm = $("#bmeta");
-        if (bm) bm.textContent = bannerMeta(S.sel);
-      }
-    }
-  }, 20000);
-
-  view.addEventListener("keydown", (e) => {
-    if (e.target.dataset && e.target.dataset.note && e.key === "Enter") {
-      e.preventDefault();
-      S.noteEdit = null;
-      flipList();
-    }
-  });
-
-  /* swipe left/right on Today to change day */
-  let sw = null;
-  view.addEventListener(
-    "touchstart",
-    (e) => {
-      if (
-        S.tab !== "today" ||
-        S.edit ||
-        !SET().ui.swipe ||
-        focusOn() ||
-        vsOn() || // the day is chosen first, then Versus: no way to slide off it by accident
-        e.touches.length !== 1 ||
-        e.target.closest("input,select,.chart,.nights")
-      ) {
-        sw = null;
-        return;
-      }
-      sw = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
-    },
-    { passive: true },
-  );
-  view.addEventListener(
-    "touchend",
-    (e) => {
-      if (!sw) return;
-      const t = e.changedTouches[0],
-        dx = t.clientX - sw.x,
-        dy = t.clientY - sw.y;
-      const quick = Date.now() - sw.t < 600;
-      sw = null;
-      if (!quick || Math.abs(dx) < 70 || Math.abs(dy) > 45) return;
-      S.sel = addD(S.sel, dx < 0 ? 1 : -1);
-      render(false);
-      view.classList.add(dx < 0 ? "swipe-l" : "swipe-r");
-    },
-    { passive: true },
-  );
-
   // on the timeline, a swipe goes to the workout before or after (not from the very edge: that is the phone's own "back")
   let twSw = null;
   view.addEventListener(
@@ -28401,10 +26812,6 @@ service cloud.firestore {
   let BOOT_HTML = "";
   const PERF = { s: window.__ps || 0, r0: performance.now() };
 
-  if (!SET().ui.tlMig) {
-    setPath("ui.layout", "timeline");
-    setPath("ui.tlMig", 1);
-  }
   render(!document.getElementById("boot"));
   BOOTED = true;
   PERF.r1 = performance.now();
@@ -28541,12 +26948,7 @@ service cloud.firestore {
         if (S.sel === lastDay) S.sel = today();
         if (S.night === lastDay) S.night = today();
         lastDay = today();
-        S.full = false;
-        S.open.clear();
         render(false);
-      } else if (S.tab === "today") {
-        const bm = $("#bmeta");
-        if (bm) bm.textContent = bannerMeta(S.sel);
       }
       if (T) {
         clearInterval(tIv);
