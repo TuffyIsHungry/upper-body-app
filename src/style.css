@@ -24797,3 +24797,590 @@ html.rm .vsx * {
     padding: 5px 2px 6px;
   }
 }
+
+/* the two cards: the workout, and one exercise */
+.px {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.px-h {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.px-h>div {
+  flex: 1;
+  min-width: 0;
+}
+
+.px-h h2 {
+  font-size: 28px;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.px-h p {
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.px-h p b {
+  color: var(--fg);
+}
+
+.px-l {
+  display: flex;
+  flex-direction: column;
+}
+
+.px-r {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 4px 2px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.px-l>.px-r:first-child,
+.px-l>details:first-child>.px-r {
+  border-top: 0;
+}
+
+.px-r>span {
+  flex: none;
+  max-width: 72%;
+  min-width: 0;
+}
+
+.px-r>em {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-style: normal;
+  font-weight: 400;
+  font-size: 16px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.px-r>em b {
+  font-weight: 600;
+}
+
+.px-r>svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--muted);
+  opacity: .7;
+}
+
+.px-r.warn>em {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.px-r.blue>span {
+  color: var(--pull);
+}
+
+.px-r.tall {
+  min-height: 66px;
+}
+
+.px-r>span small {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.px-r>.seg,
+.px-r>.px-st,
+.px-r>.px-sw {
+  margin-left: auto;
+}
+
+.px-r.er>span {
+  flex: 1;
+  max-width: none;
+}
+
+.px-r.er.sk>span {
+  color: var(--muted);
+}
+
+.px-r .fx-r {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+
+.px-r .fx-r svg {
+  width: 20px;
+  height: 20px;
+}
+
+.px-r .fx-r:disabled {
+  opacity: .3;
+}
+
+.px-st {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.px-st b {
+  min-width: 34px;
+  text-align: center;
+  font-size: 20px;
+}
+
+.px-sw {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  border-radius: 99px;
+  background: var(--line);
+  flex: none;
+}
+
+.px-sw:after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform .2s;
+}
+
+.px-sw.on {
+  background: var(--good);
+}
+
+.px-sw.on:after {
+  transform: translateX(20px);
+}
+
+.px-ib {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 8px;
+}
+
+.px-ib button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.px-ib i {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb,var(--fg) 12%,transparent);
+}
+
+.px-ib svg {
+  width: 24px;
+  height: 24px;
+}
+
+.px-ib button:disabled {
+  opacity: .32;
+}
+
+.px-2 {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 10px;
+}
+
+.px .fx-g {
+  height: 56px;
+  background: var(--surface-2);
+  font-size: 16.5px;
+}
+
+.px-2 .fx-g {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.px-2 .fx-g svg {
+  width: 20px;
+  height: 20px;
+}
+
+.px-ch {
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 10px;
+}
+
+.px-ch [aria-pressed=true] {
+  background: var(--c);
+  color: var(--on-c);
+}
+
+.px-in {
+  width: 100%;
+  height: 56px;
+  text-align: left;
+  padding: 0 16px;
+  font-size: 18px;
+}
+
+.px-rs {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 20px;
+  color: var(--muted);
+}
+
+.px .fx-go {
+  margin: 0;
+}
+
+.px-d>summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.px-d>summary::-webkit-details-marker {
+  display: none;
+}
+
+.px-d[open]>summary>svg {
+  transform: rotate(90deg);
+}
+
+.px-d[open] {
+  padding-bottom: 12px;
+}
+
+.px .tlc {
+  height: 62px;
+  background: var(--surface-2);
+}
+
+.px .tlc small {
+  font-size: 12.5px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.px .tlc b {
+  font-size: 21px;
+}
+
+.px-dn {
+  width: .62em;
+  height: .62em;
+  flex: none;
+  color: var(--muted);
+  vertical-align: middle;
+}
+
+.fx-tt button.fx-t,
+.fx-top button.fx-ex,button.fx-clk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+
+.fx-tt button.fx-t {
+  gap: 10px;
+}
+
+.fx-t .px-dn {
+  width: 28px;
+  height: 28px;
+}
+
+.fx-top button.fx-ex {
+  margin-inline: auto;
+  text-align: center;
+  justify-content: center;
+  min-height: 44px;
+  max-width: 100%;
+}
+
+.fx-ex .px-dn {
+  width: 20px;
+  height: 20px;
+}
+
+button.fx-clk {
+  min-height: 46px;
+}
+
+button.fx-clk .px-dn {
+  width: 19px;
+  height: 19px;
+  margin-left: -5px;
+  align-self: center;
+}
+
+.px .fx-g svg path {
+  stroke: currentColor;
+}
+
+.px .fx-g svg {
+  color: var(--fg);
+  stroke: currentColor;
+}
+
+.px .cz-zh {
+  display: none;
+}
+
+.px-2 .fx-g svg {
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.px-2 .fx-g svg[viewBox="0 0 10 10"] {
+  fill: currentColor;
+  stroke: none;
+}
+
+.px-hs {
+  padding: 12px 2px 0;
+  font-size: 15px;
+}
+
+.px-hs b {
+  font-weight: 600;
+}
+
+.px-hs p {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 6px 0 0;
+}
+
+.px-hs p span:first-child {
+  color: var(--muted);
+  flex: none;
+}
+
+.px .swap-ed {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.px .swap-btns .btn {
+  height: 52px;
+}
+
+.px .card {
+  margin: 0;
+}
+
+.px-st .in {
+  width: 96px;
+  height: 44px;
+  text-align: center;
+}
+
+.px .tlnote {
+  margin: 0;
+  width: 100%;
+}
+
+.px .pain-note {
+  margin: 0;
+}
+
+.px .swp {
+  margin: -8px 0 0;
+}
+
+.px-n {
+  margin: -6px 0 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.px-n .hint {
+  display: block;
+  color: var(--fg);
+}
+
+.px-r.pl>em {
+  white-space: normal;
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.px-r.pl>em small {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.fx-bn {
+  grid-template-columns: minmax(44px,1fr) auto minmax(44px,1fr);
+}
+
+.fx-bn .fx-nb,
+.fx-bn .fx-ss {
+  grid-column: auto;
+}
+
+.fx-bl {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+}
+
+.fx-bn .fx-nr {
+  justify-self: end;
+}
+
+.fx-mb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 44px;
+}
+
+.fx-mb:not(:has(.fx-pl)) {
+  margin-left: 0;
+}
+
+.fx-pl {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.fx-pl svg {
+  width: 22px;
+  height: 22px;
+}
+
+.fx-nb:active,
+.fx-pl:active {
+  color: var(--fg);
+}
+
+/* many sets, or a superset switch in the row: smaller boxes, on two lines if they must */
+.fx-bn:is(.tight,.many) {
+  grid-template-columns: auto minmax(0,1fr) auto;
+}
+
+.fx-bn:is(.tight,.many) .fx-mb {
+  margin-left: 0;
+}
+
+.fx-bn:is(.tight,.many) .fx-bx {
+  flex: 0 1 auto!important;
+  gap: 5px;
+}
+
+.fx-bn:is(.tight,.many) .fx-bx i {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+
+@media (max-height:700px) {
+  .fx-pl {
+    height: 36px;
+  }
+}
+
+@media (max-height:600px) {
+  .fx-pl {
+    height: 32px;
+  }
+}
+
+@media (max-height:700px) {
+  .fx-bn .fx-ss {
+    height: 36px;
+  }
+
+  .fx-bn.tight.many .fx-bx {
+    gap: 4px;
+  }
+
+  .fx-bn.tight.many .fx-bx i {
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+  }
+}
+
+@media (max-height:600px) {
+  .fx-bn .fx-ss {
+    height: 32px;
+  }
+}
+
+/* short phones: the name keeps its tap area without pushing Done off the screen */
+@media (max-height:700px) {
+  .fx-top button.fx-ex {
+    margin-block: -7px;
+  }
+}
+
+@media (max-height:600px) {
+  .fx-top button.fx-ex {
+    margin-block: -9px -8px;
+  }
+
+  .fx-mid:has(.fxe-l) {
+    gap: 6px;
+    padding-top: 6px;
+  }
+
+  .fx-mid:has(.fxe-l) .fxe-l {
+    gap: 6px;
+  }
+
+  .fx-mid:has(.fxe-l) .feel-b button {
+    min-height: 44px;
+  }
+}
